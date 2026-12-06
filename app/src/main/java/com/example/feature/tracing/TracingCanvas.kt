@@ -417,13 +417,20 @@ private fun DrawScope.drawActiveUserProgress(
     val headPoint = state.smoothHeadPosition?.let { toScreenOffset(it, bounds) }
         ?: toScreenOffset(checkpoints[state.highestReachedCheckpointIndex], bounds)
 
+    if (state.feedback == TracingFeedback.OFF_CORRIDOR) {
+        drawCircle(
+            color = ErrorTrailColor.copy(alpha = 0.35f),
+            radius = trackWidthPx * 0.72f,
+            center = headPoint
+        )
+    }
     drawCircle(
         color = Color.White,
         radius = trackWidthPx * 0.44f,
         center = headPoint
     )
     drawCircle(
-        color = ActiveUserFillColor,
+        color = if (state.feedback == TracingFeedback.OFF_CORRIDOR) ErrorTrailColor else ActiveUserFillColor,
         radius = trackWidthPx * 0.34f,
         center = headPoint
     )

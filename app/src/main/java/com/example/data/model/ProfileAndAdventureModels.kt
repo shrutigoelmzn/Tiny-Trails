@@ -39,18 +39,18 @@ data class DifficultyConfig(
         fun forTier(tier: AgeTier): DifficultyConfig = when (tier) {
             AgeTier.PRESCHOOL_3_5 -> DifficultyConfig(
                 ageTier = tier,
-                toleranceMultiplier = 1.45f,
-                startRadiusMultiplier = 1.25f,
-                coverageFactor = 0.82f,
+                toleranceMultiplier = 0.85f,
+                startRadiusMultiplier = 0.90f,
+                coverageFactor = 0.92f,
                 defaultTitleCaseName = false,
                 quizChoiceCount = 3,
                 includeBlends = false
             )
             AgeTier.KINDERGARTEN_5_7 -> DifficultyConfig(
                 ageTier = tier,
-                toleranceMultiplier = 1.12f,
-                startRadiusMultiplier = 1.0f,
-                coverageFactor = 0.92f,
+                toleranceMultiplier = 0.68f,
+                startRadiusMultiplier = 0.75f,
+                coverageFactor = 0.98f,
                 defaultTitleCaseName = true,
                 quizChoiceCount = 4,
                 includeBlends = true
