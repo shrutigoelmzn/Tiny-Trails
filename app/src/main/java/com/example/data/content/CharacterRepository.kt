@@ -27,6 +27,12 @@ object CharacterRepository {
         }
     }
 
+    fun findLetter(ch: Char): CharacterContent? {
+        if (!ch.isLetter()) return null
+        val targetId = "alpha_$ch"
+        return idMap[targetId] ?: idMap["alpha_${ch.uppercaseChar()}"]
+    }
+
     fun getNextCharacter(currentId: String): CharacterContent? {
         val index = allCharacters.indexOfFirst { it.id == currentId }
         return if (index != -1 && index + 1 < allCharacters.size) {

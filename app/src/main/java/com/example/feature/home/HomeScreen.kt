@@ -90,18 +90,34 @@ fun HomeScreen(
     onNavigateColoring: () -> Unit = {},
     onNavigatePet: () -> Unit = {},
     onNavigateCertificates: () -> Unit = {},
-    onNavigateSettings: () -> Unit = {}
+    onNavigateSettings: () -> Unit = {},
+    onNavigateNameStudio: () -> Unit = {},
+    onNavigateWordBuilder: () -> Unit = {},
+    onNavigateAdventureTrail: () -> Unit = {},
+    onNavigatePhonicsArcade: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val progressRepo = remember { ProgressRepository.getInstance(context) }
     val petRepo = remember { com.example.data.repository.PetRepository.getInstance(context) }
+    val profileRepo = remember { com.example.data.repository.ProfileRepository.getInstance(context) }
+    val adventureRepo = remember { com.example.data.repository.AdventureRepository.getInstance(context) }
+    val rewardDispatcher = remember { com.example.data.repository.UnifiedRewardDispatcher.getInstance(context) }
     val soundManager = SoundManager.getInstance(context)
     val progressMap by progressRepo.progressFlow.collectAsState()
+    val bonusStars by progressRepo.bonusStarsFlow.collectAsState()
     val petState by petRepo.petStateFlow.collectAsState()
+    val profiles by profileRepo.profilesFlow.collectAsState()
+    val activeProfile by profileRepo.activeProfileFlow.collectAsState()
+    val adventureState by adventureRepo.stateFlow.collectAsState()
     val themeTokens = LocalCustomThemeTokens.current
+
+    val currentStreak = remember(adventureState) {
+        adventureRepo.effectiveCurrentStreak(adventureState)
+    }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showParentGate by remember { mutableStateOf(false) }
+    var showProfileSwitcher by remember { mutableStateOf(false) }
 
     // Adaptive Daily Journey
     val journeySteps = remember(progressMap) {
@@ -119,6 +135,30 @@ fun HomeScreen(
                 showParentGate = false
                 onNavigateParentArea()
             }
+        )
+    }
+
+    if (showProfileSwitcher) {
+        com.example.feature.profile.ProfileSwitcherDialog(
+            profiles = profiles,
+            activeProfile = activeProfile,
+            onSelectProfile = { chosen ->
+                soundManager.playButtonTap()
+                rewardDispatcher.switchProfile(chosen.id)
+                soundManager.speak("Hi ${chosen.name}! Let's learn and play!")
+            },
+            onAddProfile = { name, avatar, tier ->
+                soundManager.playToneSparkle()
+                val added = rewardDispatcher.addAndSwitchProfile(name, avatar, tier)
+                soundManager.speak("Welcome ${added.name}!")
+            },
+            onUpdateProfile = { updated ->
+                profileRepo.updateProfile(updated)
+            },
+            onDeleteProfile = { id ->
+                rewardDispatcher.deleteProfile(id)
+            },
+            onDismiss = { showProfileSwitcher = false }
         )
     }
 
@@ -142,7 +182,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier.clickable {
                         soundManager.playBabyChirp()
-                        soundManager.speak("Hello little explorer! Let's trace and learn together! What would you like to draw today?")
+                        soundManager.speak("Hello ${activeProfile.name}! Let's trace, read, and learn together!")
                     }
                 ) {
                     Text(
@@ -152,10 +192,10 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = stringResource(R.string.hello_learner),
+                        text = "Hi, ${activeProfile.name}! ${activeProfile.avatarEmoji}",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
                     )
                 }
 
@@ -202,7 +242,92 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Profile Switcher & Daily Streak Pill Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .shadow(3.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable {
+                            soundManager.playButtonTap()
+                            showProfileSwitcher = true
+                        }
+                        .testTag("home_profile_switcher_pill"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(text = activeProfile.avatarEmoji, fontSize = 22.sp)
+                            Column {
+                                Text(
+                                    text = activeProfile.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${activeProfile.ageTier.shortBadge} • Switch ▾",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Card(
+                    modifier = Modifier
+                        .shadow(3.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable {
+                            soundManager.playButtonTap()
+                            onNavigateAdventureTrail()
+                        }
+                        .testTag("home_streak_pill"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(text = "🔥", fontSize = 20.sp)
+                        Column {
+                            Text(
+                                text = "${currentStreak}d Streak",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "🍪 ${petState.availableTreats} Treats",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Prominent "Today's Learning" Hero Card with Journey Steps
             Card(
@@ -422,7 +547,199 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // New Adventures Learning Hub Section
+            Text(
+                text = "Reading & Name Adventures ✨",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Adventure Trail Map Featured Banner
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(6.dp, RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable {
+                        soundManager.playButtonTap()
+                        onNavigateAdventureTrail()
+                    }
+                    .testTag("home_nav_adventure_trail"),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(text = "🗺️", fontSize = 40.sp)
+                        Column {
+                            Text(
+                                text = "Adventure Trail Map",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Stepping stones, 🔥 streaks & treasure chests!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "🎁 ▶",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Row: Trace My Name Studio & Word Builder
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(148.dp)
+                        .shadow(5.dp, RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable {
+                            soundManager.playButtonTap()
+                            onNavigateNameStudio()
+                        }
+                        .testTag("home_nav_name_studio"),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(text = "✍️", fontSize = 36.sp)
+                        Column {
+                            Text(
+                                text = "Trace My Name",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Write ${activeProfile.name}!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(148.dp)
+                        .shadow(5.dp, RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable {
+                            soundManager.playButtonTap()
+                            onNavigateWordBuilder()
+                        }
+                        .testTag("home_nav_word_builder"),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(text = "📖", fontSize = 36.sp)
+                        Column {
+                            Text(
+                                text = "Word Builder",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "${adventureState.masteredWordIds.size} words • Phonics",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Phonics Soundboard & Quiz Arcade Banner
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .shadow(5.dp, RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable {
+                        soundManager.playButtonTap()
+                        onNavigatePhonicsArcade()
+                    }
+                    .testTag("home_nav_phonics_arcade"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(text = "🎹", fontSize = 36.sp)
+                        Column {
+                            Text(
+                                text = "Phonics Soundboard & Quiz",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Tap A–Z sounds & play the Sound Quiz!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text("🎵 ▶", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = stringResource(R.string.explore_title),
@@ -582,7 +899,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Level ${petState.level} • Play",
+                                text = "Lv ${petState.level} • 🍪 ${petState.availableTreats} Treats",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -594,8 +911,8 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Featured Visual Progress Tracking Card
-            val earnedStarsTotal = remember(progressMap) {
-                progressMap.values.sumOf { it.stars }
+            val earnedStarsTotal = remember(progressMap, bonusStars) {
+                progressMap.values.sumOf { it.stars } + bonusStars
             }
             val completedCount = remember(progressMap) {
                 progressMap.values.count { it.completed }

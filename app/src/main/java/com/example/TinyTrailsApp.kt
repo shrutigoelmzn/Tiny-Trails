@@ -38,7 +38,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import com.example.core.ads.AdManager
 import com.example.core.ads.AdPlacement
+import com.example.feature.namestudio.NameStudioScreen
 import com.example.feature.parent.ParentAreaScreen
+import com.example.feature.phonics.PhonicsArcadeScreen
+import com.example.feature.trail.AdventureTrailScreen
+import com.example.feature.wordbuilder.WordBuilderScreen
 import java.util.Locale
 import android.content.res.Configuration
 
@@ -143,6 +147,18 @@ fun TinyTrailsApp() {
                         },
                         onNavigateSettings = {
                             navController.navigate("settings")
+                        },
+                        onNavigateNameStudio = {
+                            navController.navigate("name_studio")
+                        },
+                        onNavigateWordBuilder = {
+                            navController.navigate("word_builder")
+                        },
+                        onNavigateAdventureTrail = {
+                            navController.navigate("adventure_trail")
+                        },
+                        onNavigatePhonicsArcade = {
+                            navController.navigate("phonics_arcade?quiz=false")
                         }
                     )
                 }
@@ -269,7 +285,68 @@ fun TinyTrailsApp() {
                         currentLanguage = currentLanguage,
                         onLanguageChange = { newLang ->
                             scope.launch { preferencesRepo.setLanguage(newLang) }
+                        },
+                        onPracticeCharacter = { charId ->
+                            navController.navigate("trace/$charId")
                         }
+                    )
+                }
+
+                composable("name_studio") {
+                    NameStudioScreen(
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable("word_builder") {
+                    WordBuilderScreen(
+                        initialWordId = null,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = "word_builder/{wordId}",
+                    arguments = listOf(navArgument("wordId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val wordId = backStackEntry.arguments?.getString("wordId")
+                    WordBuilderScreen(
+                        initialWordId = wordId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable("adventure_trail") {
+                    AdventureTrailScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenCharacter = { charId ->
+                            navController.navigate("learn/$charId")
+                        },
+                        onOpenWord = { wordId ->
+                            navController.navigate("word_builder/$wordId")
+                        },
+                        onOpenNameStudio = {
+                            navController.navigate("name_studio")
+                        },
+                        onOpenPhonicsQuiz = {
+                            navController.navigate("phonics_arcade?quiz=true")
+                        }
+                    )
+                }
+
+                composable(
+                    route = "phonics_arcade?quiz={quiz}",
+                    arguments = listOf(
+                        navArgument("quiz") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
+                ) { backStackEntry ->
+                    val startQuiz = backStackEntry.arguments?.getBoolean("quiz") ?: false
+                    PhonicsArcadeScreen(
+                        initialQuizMode = startQuiz,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 

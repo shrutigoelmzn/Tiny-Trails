@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import com.example.data.content.CharacterRepository
 import com.example.data.model.CharacterProgress
 import com.example.data.model.GardenState
 import com.example.data.model.RewardResult
@@ -9,11 +10,11 @@ import com.example.data.model.StickerItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 class ProgressRepository private constructor(context: Context) {
 
     private val prefs = context.getSharedPreferences("tiny_trails_progress", Context.MODE_PRIVATE)
+    private var activeProfileId: String = ProfileRepository.getInstance(context).activeProfileId
 
     private val defaultStickers = listOf(
         StickerItem("sticker_cow", StickerCategory.ANIMALS, "Cow", "🐄", "Cow", "Friendly farm cow says Moo!", false),
@@ -34,17 +35,47 @@ class ProgressRepository private constructor(context: Context) {
         StickerItem("sticker_turtle", StickerCategory.SEA_ANIMALS, "Turtle", "🐢", "Turtle", "Swimming gently in the sea!", false)
     )
 
-    private val _progressFlow = MutableStateFlow<Map<String, CharacterProgress>>(loadProgress())
+    private val _progressFlow = MutableStateFlow<Map<String, CharacterProgress>>(loadProgress(activeProfileId))
     val progressFlow: StateFlow<Map<String, CharacterProgress>> = _progressFlow.asStateFlow()
 
-    private val _stickersFlow = MutableStateFlow<List<StickerItem>>(loadStickers())
+    private val _stickersFlow = MutableStateFlow<List<StickerItem>>(loadStickers(activeProfileId))
     val stickersFlow: StateFlow<List<StickerItem>> = _stickersFlow.asStateFlow()
 
-    private val _gardenFlow = MutableStateFlow<GardenState>(loadGardenState())
+    private val _gardenFlow = MutableStateFlow<GardenState>(loadGardenState(activeProfileId))
     val gardenFlow: StateFlow<GardenState> = _gardenFlow.asStateFlow()
+
+    private val _bonusStarsFlow = MutableStateFlow(loadBonusStars(activeProfileId))
+    val bonusStarsFlow: StateFlow<Int> = _bonusStarsFlow.asStateFlow()
+
+    private fun prefix(profileId: String): String {
+        return if (profileId == ProfileRepository.DEFAULT_PROFILE_ID) "" else "${profileId}_"
+    }
+
+    fun switchActiveProfile(profileId: String) {
+        activeProfileId = profileId
+        _progressFlow.value = loadProgress(profileId)
+        _stickersFlow.value = loadStickers(profileId)
+        _gardenFlow.value = loadGardenState(profileId)
+        _bonusStarsFlow.value = loadBonusStars(profileId)
+    }
+
+    fun getProgressForProfile(profileId: String): Map<String, CharacterProgress> {
+        return if (profileId == activeProfileId) _progressFlow.value else loadProgress(profileId)
+    }
+
+    fun getBonusStarsForProfile(profileId: String): Int {
+        return if (profileId == activeProfileId) _bonusStarsFlow.value else loadBonusStars(profileId)
+    }
 
     fun getProgress(characterId: String): CharacterProgress {
         return _progressFlow.value[characterId] ?: CharacterProgress(characterId = characterId)
+    }
+
+    fun addBonusStars(stars: Int) {
+        if (stars <= 0) return
+        val updated = _bonusStarsFlow.value + stars
+        _bonusStarsFlow.value = updated
+        prefs.edit().putInt("${prefix(activeProfileId)}bonus_stars", updated).apply()
     }
 
     fun recordCompletion(characterId: String, stars: Int): RewardResult {
@@ -59,17 +90,15 @@ class ProgressRepository private constructor(context: Context) {
         val newProgressMap = _progressFlow.value.toMutableMap()
         newProgressMap[characterId] = updated
         _progressFlow.value = newProgressMap
-        saveProgress(characterId, updated)
+        saveProgress(activeProfileId, characterId, updated)
 
         val totalCompleted = newProgressMap.values.count { it.completed }
 
-        // Major rewards approximately every 3-4 levels completed
         var newlyUnlockedSticker: StickerItem? = null
         var newlyUnlockedGardenItem: String? = null
 
         val currentStickers = _stickersFlow.value.toMutableList()
 
-        // Check if a milestone was reached (e.g. 1st lesson, then every 3 lessons: 3, 6, 9, 12, 15...)
         val shouldReward = totalCompleted == 1 || (totalCompleted % 3 == 0)
         val stickerIndexToUnlock = if (totalCompleted == 1) 0 else (totalCompleted / 3).coerceAtMost(currentStickers.size - 1)
 
@@ -92,7 +121,7 @@ class ProgressRepository private constructor(context: Context) {
         }
 
         _stickersFlow.value = currentStickers
-        saveStickers(currentStickers)
+        saveStickers(activeProfileId, currentStickers)
 
         return RewardResult(
             starsEarned = stars,
@@ -103,13 +132,32 @@ class ProgressRepository private constructor(context: Context) {
     }
 
     fun resetAllProgress() {
-        prefs.edit().clear().apply()
+        val p = prefix(activeProfileId)
+        val editor = prefs.edit()
+        CharacterRepository.allCharacters.forEach { char ->
+            editor.remove("${p}prog_${char.id}_done")
+            editor.remove("${p}prog_${char.id}_stars")
+            editor.remove("${p}prog_${char.id}_attempts")
+            editor.remove("${p}prog_${char.id}_time")
+        }
+        defaultStickers.forEach { sticker ->
+            editor.remove("${p}sticker_${sticker.id}_unlocked")
+        }
+        editor.remove("${p}garden_seeds")
+        editor.remove("${p}garden_plants")
+        editor.remove("${p}garden_flowers")
+        editor.remove("${p}garden_butterflies")
+        editor.remove("${p}bonus_stars")
+        editor.apply()
+
         _progressFlow.value = emptyMap()
         _stickersFlow.value = defaultStickers
         _gardenFlow.value = GardenState()
+        _bonusStarsFlow.value = 0
     }
 
     private fun advanceGarden(seeds: Int, plants: Int, flowers: Int, butterflies: Int) {
+        val p = prefix(activeProfileId)
         val newState = GardenState(
             seedsCount = seeds,
             plantsGrown = plants,
@@ -118,59 +166,68 @@ class ProgressRepository private constructor(context: Context) {
         )
         _gardenFlow.value = newState
         prefs.edit()
-            .putInt("garden_seeds", seeds)
-            .putInt("garden_plants", plants)
-            .putInt("garden_flowers", flowers)
-            .putInt("garden_butterflies", butterflies)
+            .putInt("${p}garden_seeds", seeds)
+            .putInt("${p}garden_plants", plants)
+            .putInt("${p}garden_flowers", flowers)
+            .putInt("${p}garden_butterflies", butterflies)
             .apply()
     }
 
-    private fun loadGardenState(): GardenState {
+    private fun loadGardenState(profileId: String): GardenState {
+        val p = prefix(profileId)
         return GardenState(
-            seedsCount = prefs.getInt("garden_seeds", 1),
-            plantsGrown = prefs.getInt("garden_plants", 0),
-            flowersBloomed = prefs.getInt("garden_flowers", 0),
-            butterflies = prefs.getInt("garden_butterflies", 0)
+            seedsCount = prefs.getInt("${p}garden_seeds", 1),
+            plantsGrown = prefs.getInt("${p}garden_plants", 0),
+            flowersBloomed = prefs.getInt("${p}garden_flowers", 0),
+            butterflies = prefs.getInt("${p}garden_butterflies", 0)
         )
     }
 
-    private fun loadProgress(): Map<String, CharacterProgress> {
+    private fun loadBonusStars(profileId: String): Int {
+        return prefs.getInt("${prefix(profileId)}bonus_stars", 0)
+    }
+
+    private fun loadProgress(profileId: String): Map<String, CharacterProgress> {
+        val p = prefix(profileId)
         val map = mutableMapOf<String, CharacterProgress>()
-        com.example.data.content.CharacterRepository.allCharacters.forEach { char ->
+        CharacterRepository.allCharacters.forEach { char ->
             val id = char.id
-            if (prefs.getBoolean("prog_${id}_done", false)) {
+            if (prefs.getBoolean("${p}prog_${id}_done", false)) {
                 map[id] = CharacterProgress(
                     characterId = id,
                     completed = true,
-                    stars = prefs.getInt("prog_${id}_stars", 3),
-                    attempts = prefs.getInt("prog_${id}_attempts", 1),
-                    lastPracticedAt = prefs.getLong("prog_${id}_time", 0L)
+                    stars = prefs.getInt("${p}prog_${id}_stars", 3),
+                    attempts = prefs.getInt("${p}prog_${id}_attempts", 1),
+                    lastPracticedAt = prefs.getLong("${p}prog_${id}_time", 0L)
                 )
             }
         }
         return map
     }
 
-    private fun saveProgress(id: String, progress: CharacterProgress) {
+    private fun saveProgress(profileId: String, id: String, progress: CharacterProgress) {
+        val p = prefix(profileId)
         prefs.edit()
-            .putBoolean("prog_${id}_done", progress.completed)
-            .putInt("prog_${id}_stars", progress.stars)
-            .putInt("prog_${id}_attempts", progress.attempts)
-            .putLong("prog_${id}_time", progress.lastPracticedAt)
+            .putBoolean("${p}prog_${id}_done", progress.completed)
+            .putInt("${p}prog_${id}_stars", progress.stars)
+            .putInt("${p}prog_${id}_attempts", progress.attempts)
+            .putLong("${p}prog_${id}_time", progress.lastPracticedAt)
             .apply()
     }
 
-    private fun loadStickers(): List<StickerItem> {
+    private fun loadStickers(profileId: String): List<StickerItem> {
+        val p = prefix(profileId)
         return defaultStickers.map { sticker ->
-            val unlocked = prefs.getBoolean("sticker_${sticker.id}_unlocked", false)
+            val unlocked = prefs.getBoolean("${p}sticker_${sticker.id}_unlocked", false)
             sticker.copy(isUnlocked = unlocked)
         }
     }
 
-    private fun saveStickers(stickers: List<StickerItem>) {
+    private fun saveStickers(profileId: String, stickers: List<StickerItem>) {
+        val p = prefix(profileId)
         val editor = prefs.edit()
         stickers.forEach { sticker ->
-            editor.putBoolean("sticker_${sticker.id}_unlocked", sticker.isUnlocked)
+            editor.putBoolean("${p}sticker_${sticker.id}_unlocked", sticker.isUnlocked)
         }
         editor.apply()
     }

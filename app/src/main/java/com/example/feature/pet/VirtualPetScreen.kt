@@ -95,11 +95,13 @@ fun VirtualPetScreen(
 
     val petState by petRepo.petStateFlow.collectAsState()
     val progressMap by progressRepo.progressFlow.collectAsState()
+    val bonusStars by progressRepo.bonusStarsFlow.collectAsState()
 
-    val totalStarsEarned = remember(progressMap) {
-        progressMap.values.sumOf { it.stars }
+    val totalStarsEarned = remember(progressMap, bonusStars) {
+        progressMap.values.sumOf { it.stars } + bonusStars
     }
     val availableStars = (totalStarsEarned - petState.totalStarsFed).coerceAtLeast(0)
+    val availableTreats = petState.availableTreats
 
     var currentMood by remember { mutableStateOf(PetMood.HAPPY) }
     var levelUpExplosionCount by remember { mutableIntStateOf(0) }
@@ -202,24 +204,51 @@ fun VirtualPetScreen(
                         }
                     }
 
-                    // Available Stars Badge
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFFFFF9C4))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    // Available Treats & Stars Badges
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("pet_treats_badge")
                         ) {
-                            Text("⭐", fontSize = 16.sp)
-                            Text(
-                                text = "$availableStars",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFFF57F17)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("🍪", fontSize = 15.sp)
+                                Text(
+                                    text = "$availableTreats",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFFFFF9C4))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("pet_stars_badge")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("⭐", fontSize = 15.sp)
+                                Text(
+                                    text = "$availableStars",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = Color(0xFFF57F17)
+                                )
+                            }
                         }
                     }
                 }
@@ -309,23 +338,28 @@ fun VirtualPetScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Feed Button
+                    // Feed Button (spends Treats first, then Stars)
                     KidsButton(
-                        text = "Feed ⭐",
+                        text = if (availableTreats > 0) "Treat 🍪" else "Feed ⭐",
                         onClick = {
-                            if (availableStars > 0) {
+                            if (availableTreats > 0 || availableStars > 0) {
+                                val usedTreat = availableTreats > 0
                                 soundManager.playStarEarned()
                                 currentMood = PetMood.EATING
                                 showHeartBubble = true
                                 triggerJump()
-                                val leveledUp = petRepo.feedStar()
+                                val leveledUp = if (usedTreat) petRepo.feedTreat() else petRepo.feedStar()
                                 if (leveledUp) {
                                     levelUpExplosionCount++
                                     soundManager.playCharacterTraceCompletion("Pip", stars = 3, isHindi = false)
                                     actionMessage = "Hooray! Pip leveled up to Level ${petState.level + 1}! 🎉🥳"
                                     soundManager.speak("Yippee! Pip grew bigger and leveled up! High five, superstar!")
                                 } else {
-                                    actionMessage = "Yummy! Pip loved that star treat! 🍓😋"
+                                    actionMessage = if (usedTreat) {
+                                        "Crunch crunch! Pip loved that dino treat! 🍪😋"
+                                    } else {
+                                        "Yummy! Pip loved that star treat! ⭐😋"
+                                    }
                                     soundManager.speakPetReaction("feed")
                                 }
                                 coroutineScope.launch {
@@ -335,8 +369,8 @@ fun VirtualPetScreen(
                                 }
                             } else {
                                 soundManager.playButtonTap()
-                                actionMessage = "Trace more letters & numbers to earn stars for Pip! ⭐"
-                                soundManager.speak("Trace more letters and numbers with me to earn shiny stars for Pip! You can do it!")
+                                actionMessage = "Trace letters, names, words or play Phonics Quiz to earn treats for Pip! 🍪⭐"
+                                soundManager.speak("Trace letters, words, or play the Phonics Quiz to earn yummy treats for Pip!")
                             }
                         },
                         backgroundColor = Color(0xFFFF7043),

@@ -1,11 +1,15 @@
 package com.example.feature.parent
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,22 +17,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -36,7 +44,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,19 +51,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.data.content.CharacterRepository
+import com.example.data.content.PhonicsAndWordsCatalog
 import com.example.data.journey.DailyJourneyManager
+import com.example.data.model.AgeTier
+import com.example.data.model.DayActivityPoint
+import com.example.data.repository.AdventureRepository
+import com.example.data.repository.ProfileRepository
 import com.example.data.repository.ProgressRepository
+import com.example.data.repository.UnifiedRewardDispatcher
+import com.example.feature.profile.ProfileEditorDialog
 import com.example.ui.theme.StarGold
 import kotlin.random.Random
 
@@ -143,22 +157,32 @@ fun ParentGateDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ParentAreaScreen(
     onBack: () -> Unit,
     currentLanguage: String = "en",
-    onLanguageChange: (String) -> Unit = {}
+    onLanguageChange: (String) -> Unit = {},
+    onPracticeCharacter: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val profileRepo = remember { ProfileRepository.getInstance(context) }
     val progressRepo = remember { ProgressRepository.getInstance(context) }
+    val adventureRepo = remember { AdventureRepository.getInstance(context) }
+    val rewardDispatcher = remember { UnifiedRewardDispatcher.getInstance(context) }
+
+    val profiles by profileRepo.profilesFlow.collectAsState()
+    val activeProfile by profileRepo.activeProfileFlow.collectAsState()
     val progressMap by progressRepo.progressFlow.collectAsState()
+    val bonusStars by progressRepo.bonusStarsFlow.collectAsState()
     val stickers by progressRepo.stickersFlow.collectAsState()
     val gardenState by progressRepo.gardenFlow.collectAsState()
+    val adventureState by adventureRepo.stateFlow.collectAsState()
 
     var showResetDialog by remember { mutableStateOf(false) }
+    var showAddChildDialog by remember { mutableStateOf(false) }
 
-    // Progress metrics
     val totalNumbers = CharacterRepository.numbers.size
     val completedNumbers = CharacterRepository.numbers.count { progressMap[it.id]?.completed == true }
     val numbersPercent = if (totalNumbers > 0) completedNumbers / totalNumbers.toFloat() else 0f
@@ -171,16 +195,26 @@ fun ParentAreaScreen(
     val completedLower = CharacterRepository.lowercase.count { progressMap[it.id]?.completed == true }
     val lowerPercent = if (totalLower > 0) completedLower / totalLower.toFloat() else 0f
 
+    val totalWordsForTier = PhonicsAndWordsCatalog.wordsForAgeTier(activeProfile.ageTier).size
+    val masteredWordsCount = adventureState.masteredWordIds.size
+    val wordsPercent = if (totalWordsForTier > 0) (masteredWordsCount / totalWordsForTier.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val weekActivity = remember(adventureState) {
+        adventureRepo.buildLast7DaysActivity(adventureState)
+    }
+    val currentStreak = remember(adventureState) {
+        adventureRepo.effectiveCurrentStreak(adventureState)
+    }
     val needsPractice = remember(progressMap) {
         DailyJourneyManager.getNeedsPracticeList(progressMap)
     }
-
     val unlockedStickersCount = stickers.count { it.isUnlocked }
+    val totalStars = progressMap.values.sumOf { it.stars } + bonusStars
 
     Scaffold(
         topBar = {
             KidsTopBar(
-                title = "Parent Dashboard 👨‍👩‍👧",
+                title = "Parent Insights 👨‍👩‍👧",
                 onBackClick = onBack
             )
         },
@@ -192,41 +226,153 @@ fun ParentAreaScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Child Profile Switcher & Age Tier Controls
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(22.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Child Profiles",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        OutlinedButton(
+                            onClick = { showAddChildDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("parent_add_child_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Child", modifier = Modifier.size(18.dp))
+                            Text("Add Child", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(profiles, key = { it.id }) { profile ->
+                            FilterChip(
+                                selected = profile.id == activeProfile.id,
+                                onClick = { rewardDispatcher.switchProfile(profile.id) },
+                                label = {
+                                    Text(
+                                        text = "${profile.avatarEmoji} ${profile.name}",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.testTag("parent_profile_chip_${profile.id}")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Adaptive Difficulty for ${activeProfile.name}:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AgeTier.entries.forEach { tier ->
+                            val selected = activeProfile.ageTier == tier
+                            Card(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        profileRepo.updateProfile(activeProfile.copy(ageTier = tier))
+                                    }
+                                    .testTag("parent_tier_${tier.name.lowercase()}"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("${tier.emoji} ${tier.shortBadge}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7-Day Learning Activity Bar Chart
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(4.dp, RoundedCornerShape(22.dp))
+                    .testTag("parent_weekly_chart_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "7-Day Activity & Streaks",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "🔥 ${currentStreak}d • Best ${adventureState.longestStreakDays}d",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+
+                    WeeklyActivityBarChart(points = weekActivity)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("⭐ Total Stars: $totalStars", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                        Text("✍️ Names Traced: ${adventureState.completedNames.size}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
             Text(
-                text = "Learning Progress Overview",
+                text = "${activeProfile.name}'s Skill Mastery",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
 
-            // Progress Category Cards
-            ProgressCard(
-                title = "Numbers 0–9",
-                completed = completedNumbers,
-                total = totalNumbers,
-                percent = numbersPercent,
-                emoji = "🔢"
-            )
+            ProgressCard("Numbers 0–9", completedNumbers, totalNumbers, numbersPercent, "🔢")
+            ProgressCard("Uppercase Letters A–Z", completedUpper, totalUpper, upperPercent, "🔤")
+            ProgressCard("Lowercase Letters a–z", completedLower, totalLower, lowerPercent, "🔡")
+            ProgressCard("Words Built (Phonics)", masteredWordsCount, totalWordsForTier, wordsPercent, "📖")
 
-            ProgressCard(
-                title = "Uppercase Letters A–Z",
-                completed = completedUpper,
-                total = totalUpper,
-                percent = upperPercent,
-                emoji = "🔤"
-            )
-
-            ProgressCard(
-                title = "Lowercase Letters a–z",
-                completed = completedLower,
-                total = totalLower,
-                percent = lowerPercent,
-                emoji = "🔡"
-            )
-
-            // Rewards & Garden Summary
+            // Phonics Quiz & Achievements Summary
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -234,52 +380,68 @@ fun ParentAreaScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Achievements & Growth",
+                        text = "Phonics Quiz & Garden Growth",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                    val quiz = adventureState.phonicsQuizStats
+                    Text(
+                        text = if (quiz.totalAnswered > 0) {
+                            "🎯 Phonics Quiz Accuracy: ${quiz.accuracyPercent}% (${quiz.totalCorrect}/${quiz.totalAnswered}) • Best Combo: ${quiz.bestStreak}"
+                        } else {
+                            "🎯 Phonics Quiz: Not played yet — try Phonics Arcade!"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "⭐ Stickers Unlocked: $unlockedStickersCount of ${stickers.size}")
-                        Text(text = "🌸 Flowers Bloomed: ${gardenState.flowersBloomed}")
+                        Text(text = "⭐ Stickers: $unlockedStickersCount/${stickers.size}")
+                        Text(text = "🎁 Trail Chests: ${adventureState.claimedChestIds.size}/4")
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "🌱 Plants Grown: ${gardenState.plantsGrown}")
-                        Text(text = "🦋 Butterflies: ${gardenState.butterflies}")
+                        Text(text = "🌱 Plants: ${gardenState.plantsGrown}")
+                        Text(text = "🌸 Flowers: ${gardenState.flowersBloomed}")
                     }
                 }
             }
 
-            // Needs Practice / Suggested Practice
+            // Needs Practice / Quick Jump Chips
             if (needsPractice.isNotEmpty()) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(20.dp))
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Suggested Practice (Retried / Needs Help)",
+                            text = "Needs Practice — Tap to Jump In",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             needsPractice.forEach { char ->
                                 Card(
-                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onPracticeCharacter(char.id) }
+                                        .testTag("parent_practice_chip_${char.id}"),
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                                 ) {
                                     Text(
-                                        text = "${char.displayValue} (${char.exampleWord})",
+                                        text = "${char.displayValue} (${char.exampleWord}) ▶",
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
@@ -305,12 +467,6 @@ fun ParentAreaScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = "Select child narration & tracing learning language:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -364,8 +520,8 @@ fun ParentAreaScreen(
                 }
             }
 
-            // Reset Progress Section
-            Spacer(modifier = Modifier.height(10.dp))
+            // Reset Active Profile Progress Section
+            Spacer(modifier = Modifier.height(6.dp))
             Button(
                 onClick = { showResetDialog = true },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -374,28 +530,39 @@ fun ParentAreaScreen(
             ) {
                 Icon(imageVector = Icons.Default.Delete, contentDescription = "Reset Progress")
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(text = "Reset All Learning Progress", fontWeight = FontWeight.Bold)
+                Text(text = "Reset ${activeProfile.name}'s Progress", fontWeight = FontWeight.Bold)
             }
         }
+    }
+
+    if (showAddChildDialog) {
+        ProfileEditorDialog(
+            existing = null,
+            onSave = { name, avatar, tier ->
+                rewardDispatcher.addAndSwitchProfile(name, avatar, tier)
+                showAddChildDialog = false
+            },
+            onDismiss = { showAddChildDialog = false }
+        )
     }
 
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text(text = "Reset Progress?", fontWeight = FontWeight.Bold) },
+            title = { Text(text = "Reset ${activeProfile.name}'s Progress?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("This will permanently clear all completed lessons, stars, stickers, and garden flowers. This action cannot be undone.")
+                Text("This will clear ${activeProfile.name}'s completed lessons, stars, streaks, words, and Pet Pip progress. Other child profiles will stay safe.")
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        progressRepo.resetAllProgress()
+                        rewardDispatcher.resetActiveProfileAllData()
                         showResetDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_reset_progress_button")
                 ) {
-                    Text("Yes, Reset Everything")
+                    Text("Yes, Reset")
                 }
             },
             dismissButton = {
@@ -404,6 +571,74 @@ fun ParentAreaScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun WeeklyActivityBarChart(
+    points: List<DayActivityPoint>
+) {
+    val maxVal = (points.maxOfOrNull { it.count } ?: 1).coerceAtLeast(3)
+    val barColor = MaterialTheme.colorScheme.primary
+    val todayColor = StarGold
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+        ) {
+            if (points.isEmpty()) return@Canvas
+            val slotWidth = size.width / points.size
+            val barWidth = (slotWidth * 0.46f).coerceAtMost(42f)
+
+            points.forEachIndexed { idx, pt ->
+                val cx = slotWidth * idx + slotWidth / 2f
+                val left = cx - barWidth / 2f
+
+                // Track pill
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(left, 6f),
+                    size = Size(barWidth, size.height - 6f),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                )
+
+                if (pt.count > 0) {
+                    val frac = (pt.count.toFloat() / maxVal).coerceIn(0.18f, 1f)
+                    val h = (size.height - 6f) * frac
+                    drawRoundRect(
+                        color = if (pt.isToday) todayColor else barColor,
+                        topLeft = Offset(left, size.height - h),
+                        size = Size(barWidth, h),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            points.forEach { pt ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${pt.count}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (pt.count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = pt.shortLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (pt.isToday) FontWeight.Bold else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

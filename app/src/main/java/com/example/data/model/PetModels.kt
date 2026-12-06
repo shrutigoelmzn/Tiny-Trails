@@ -30,6 +30,8 @@ data class PetState(
     val level: Int = 1,
     val starsFedThisLevel: Int = 0,
     val totalStarsFed: Int = 0,
+    val availableTreats: Int = 0,
+    val totalTreatsFed: Int = 0,
     val happiness: Int = 100,
     val equippedAccessory: PetAccessory = PetAccessory.NONE,
     val unlockedAccessories: Set<PetAccessory> = setOf(PetAccessory.NONE)

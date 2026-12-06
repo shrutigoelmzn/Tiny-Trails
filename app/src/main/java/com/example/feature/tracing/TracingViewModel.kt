@@ -30,7 +30,8 @@ data class DemoState(
 class TracingViewModel(application: Application) : AndroidViewModel(application) {
 
     private val soundManager = SoundManager.getInstance(application)
-    private val progressRepo = com.example.data.repository.ProgressRepository.getInstance(application)
+    private val profileRepo = com.example.data.repository.ProfileRepository.getInstance(application)
+    private val rewardDispatcher = com.example.data.repository.UnifiedRewardDispatcher.getInstance(application)
     private var validator: TraceValidator? = null
     private var demoJob: Job? = null
     private var currentCharacterContent: CharacterContent? = null
@@ -63,7 +64,8 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
         val content = PrototypeCharacters.findById(characterId) ?: PrototypeCharacters.NUMBER_1
         currentCharacterContent = content
         val def = content.traceDefinition
-        val newValidator = TraceValidator(TracingState(characterDef = def))
+        val diffConfig = profileRepo.activeProfileFlow.value.difficultyConfig
+        val newValidator = TraceValidator(TracingState(characterDef = def), diffConfig)
         validator = newValidator
         _uiState.value = newValidator.getCurrentState()
 
@@ -109,7 +111,8 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
             }
 
             // Demo Finished: Reset character to clean user tracing state (user progress starts from 0)
-            val newValidator = TraceValidator(TracingState(characterDef = characterDef))
+            val diffConfig = profileRepo.activeProfileFlow.value.difficultyConfig
+            val newValidator = TraceValidator(TracingState(characterDef = characterDef), diffConfig)
             validator = newValidator
             _uiState.value = newValidator.getCurrentState()
             _demoState.value = DemoState(isPlaying = false)
@@ -124,7 +127,8 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
         demoJob?.cancel()
         val characterDef = _uiState.value?.characterDef
         if (characterDef != null) {
-            val newValidator = TraceValidator(TracingState(characterDef = characterDef))
+            val diffConfig = profileRepo.activeProfileFlow.value.difficultyConfig
+            val newValidator = TraceValidator(TracingState(characterDef = characterDef), diffConfig)
             validator = newValidator
             _uiState.value = newValidator.getCurrentState()
         }
@@ -136,7 +140,8 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
     fun replayDemo() {
         val current = _uiState.value ?: return
         // Cancel/reset any incomplete user trace
-        val newValidator = TraceValidator(TracingState(characterDef = current.characterDef))
+        val diffConfig = profileRepo.activeProfileFlow.value.difficultyConfig
+        val newValidator = TraceValidator(TracingState(characterDef = current.characterDef), diffConfig)
         validator = newValidator
         _uiState.value = newValidator.getCurrentState()
         // Temporarily disable tracing input and replay complete demonstration
@@ -176,7 +181,7 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
             _traceUiState.value = TraceUiState.Completed
             _celebrationTriggerCount.value += 1
             currentCharacterContent?.id?.let { id ->
-                progressRepo.recordCompletion(id, newState.stars)
+                rewardDispatcher.awardCharacterCompletion(id, newState.stars)
             }
             val displayVal = currentCharacterContent?.displayValue ?: ""
             val exampleWord = currentCharacterContent?.exampleWord
@@ -207,7 +212,7 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
             _traceUiState.value = TraceUiState.Completed
             _celebrationTriggerCount.value += 1
             currentCharacterContent?.id?.let { id ->
-                progressRepo.recordCompletion(id, newState.stars)
+                rewardDispatcher.awardCharacterCompletion(id, newState.stars)
             }
             val displayVal = currentCharacterContent?.displayValue ?: ""
             val exampleWord = currentCharacterContent?.exampleWord
@@ -246,7 +251,8 @@ class TracingViewModel(application: Application) : AndroidViewModel(application)
         val current = _uiState.value ?: return
         demoJob?.cancel()
         _demoState.value = DemoState(isPlaying = false)
-        val newValidator = TraceValidator(TracingState(characterDef = current.characterDef))
+        val diffConfig = profileRepo.activeProfileFlow.value.difficultyConfig
+        val newValidator = TraceValidator(TracingState(characterDef = current.characterDef), diffConfig)
         validator = newValidator
         _uiState.value = newValidator.getCurrentState()
         _traceUiState.value = TraceUiState.ReadyToTrace

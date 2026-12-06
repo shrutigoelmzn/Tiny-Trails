@@ -1,11 +1,14 @@
 package com.example.domain.tracing
 
 import com.example.core.util.MathUtils
+import com.example.data.model.AgeTier
+import com.example.data.model.DifficultyConfig
 import kotlin.math.max
 import kotlin.math.min
 
 class TraceValidator(
-    private var state: TracingState
+    private var state: TracingState,
+    private val difficultyConfig: DifficultyConfig = DifficultyConfig.forTier(AgeTier.PRESCHOOL_3_5)
 ) {
 
     fun getCurrentState(): TracingState = state
@@ -20,9 +23,9 @@ class TraceValidator(
         val checkpoints = stroke.checkpoints
         if (checkpoints.isEmpty()) return state
 
-        // 1. Check start point validation
+        // 1. Check start point validation scaled by active child's age tier
         val distToStart = MathUtils.distance(point, checkpoints.first())
-        val isAtStart = distToStart <= stroke.startRadius
+        val isAtStart = distToStart <= stroke.startRadius * difficultyConfig.startRadiusMultiplier
 
         // 2. Allow seamless resume from current progress if finger was lifted mid-stroke
         val resumePoint = state.smoothHeadPosition ?: if (state.highestReachedCheckpointIndex in checkpoints.indices) {
@@ -30,7 +33,7 @@ class TraceValidator(
         } else null
 
         val isAtResumePoint = if (resumePoint != null && state.highestReachedCheckpointIndex > 0) {
-            MathUtils.distance(point, resumePoint) <= stroke.tolerance * 1.5f
+            MathUtils.distance(point, resumePoint) <= stroke.tolerance * difficultyConfig.toleranceMultiplier * 1.15f
         } else false
 
         return if (isAtStart || isAtResumePoint) {
@@ -108,8 +111,8 @@ class TraceValidator(
             }
         }
 
-        // Elastic tolerance corridor with gentle leeway for preschool fingers
-        val effectiveTolerance = stroke.tolerance * 1.30f
+        // Elastic tolerance corridor scaled by active child's age tier
+        val effectiveTolerance = stroke.tolerance * difficultyConfig.toleranceMultiplier
 
         if (minDistance > effectiveTolerance) {
             // Outside corridor
@@ -132,7 +135,7 @@ class TraceValidator(
         // Completion criteria: reached end zone and covered required checkpoints
         val reachedEndZone = newHighest >= totalCheckpoints - 4
         val coverageRatio = newVisited.size.toFloat() / totalCheckpoints
-        val hasRequiredCoverage = coverageRatio >= stroke.requiredProgressThreshold * 0.88f
+        val hasRequiredCoverage = coverageRatio >= stroke.requiredProgressThreshold * difficultyConfig.coverageFactor
 
         if (reachedEndZone && hasRequiredCoverage) {
             val updatedCompletedStrokes = state.completedStrokes + stroke.id
@@ -174,7 +177,7 @@ class TraceValidator(
         val totalCheckpoints = checkpoints.size
         val reachedEndZone = state.highestReachedCheckpointIndex >= totalCheckpoints - 4
         val coverageRatio = state.visitedCheckpointIndices.size.toFloat() / totalCheckpoints
-        val hasRequiredCoverage = coverageRatio >= stroke.requiredProgressThreshold * 0.88f
+        val hasRequiredCoverage = coverageRatio >= stroke.requiredProgressThreshold * difficultyConfig.coverageFactor
 
         if (reachedEndZone && hasRequiredCoverage) {
             val updatedCompletedStrokes = state.completedStrokes + stroke.id
