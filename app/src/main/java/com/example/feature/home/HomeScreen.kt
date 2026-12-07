@@ -182,7 +182,14 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier.clickable {
                         soundManager.playBabyChirp()
-                        soundManager.speak("Hello ${activeProfile.name}! Let's trace, read, and learn together!")
+                        val isHindi = currentLanguage == "hi"
+                        soundManager.speak(
+                            com.example.core.audio.ChildVoiceExplainer.getGreetingLine(
+                                childName = activeProfile.name,
+                                isHindi = isHindi
+                            ),
+                            isHindi = isHindi
+                        )
                     }
                 ) {
                     Text(

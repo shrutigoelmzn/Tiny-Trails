@@ -28,8 +28,10 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -37,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.audio.GeminiChildVoiceEngine
+import com.example.core.audio.NeuralVoiceState
 import com.example.core.audio.SoundManager
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.data.model.ThemeMode
@@ -220,13 +225,18 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         LanguageOptionCard(
-                            flag = "🇺🇸",
-                            label = "English",
-                            subLabel = "Phonics & Voice",
+                            flag = "🇮🇳",
+                            label = "English (India)",
+                            subLabel = "Indian Child Voice",
                             isSelected = currentLanguage != "hi",
                             onClick = {
                                 soundManager.playButtonTap()
                                 onLanguageChange("en")
+                                soundManager.setPreferredLanguage("en")
+                                soundManager.speak(
+                                    "Hey little champ! Are you ready to learn?",
+                                    isHindi = false
+                                )
                             },
                             modifier = Modifier.weight(1f),
                             tag = "settings_lang_en"
@@ -235,15 +245,169 @@ fun SettingsScreen(
                         LanguageOptionCard(
                             flag = "🇮🇳",
                             label = "हिन्दी",
-                            subLabel = "स्वर एवं वर्णमाला",
+                            subLabel = "नन्ही हिंदी आवाज़",
                             isSelected = currentLanguage == "hi",
                             onClick = {
                                 soundManager.playButtonTap()
                                 onLanguageChange("hi")
+                                soundManager.setPreferredLanguage("hi")
+                                soundManager.speak(
+                                    "अरे वाह! चलो बच्चों, आज कुछ नया सीखते हैं!",
+                                    isHindi = true
+                                )
                             },
                             modifier = Modifier.weight(1f),
                             tag = "settings_lang_hi"
                         )
+                    }
+                }
+            }
+
+            // ==========================================
+            // 2B. CUTE INDIAN CHILD VOICE PREVIEW STUDIO
+            // ==========================================
+            val neuralVoiceState by soundManager.voiceState.collectAsState()
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(3.dp, RoundedCornerShape(24.dp))
+                    .testTag("settings_voice_studio_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("👧🏽", fontSize = 30.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Chutki — Indian Child Voice",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Neural TTS (${GeminiChildVoiceEngine.MODEL_NAME} • ${GeminiChildVoiceEngine.VOICE_NAME})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (neuralVoiceState is NeuralVoiceState.Synthesizing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                        }
+                    }
+
+                    // Live transparent status / error visibility
+                    when (val st = neuralVoiceState) {
+                        is NeuralVoiceState.Synthesizing -> {
+                            Text(
+                                text = if (st.isHindi) "✨ हिंदी में प्यारी आवाज़ तैयार हो रही है..." else "✨ Creating cute Indian child voice...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        is NeuralVoiceState.Speaking -> {
+                            Text(
+                                text = if (st.fromCache) "🔊 Speaking (instant cached neural voice)" else "🔊 Speaking live neural Indian voice",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        is NeuralVoiceState.Error -> {
+                            Text(
+                                text = "⚠️ Neural voice note: ${st.message}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("settings_voice_error_text")
+                            )
+                        }
+                        NeuralVoiceState.Idle -> {
+                            Text(
+                                text = "Tap any phrase below to hear your cute bilingual friend:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                soundManager.speak(
+                                    "Hey little champ! Are you ready to learn? Let's learn some new words!",
+                                    isHindi = false
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_voice_sample_en_greet")
+                        ) {
+                            Text("🇮🇳 English Hi", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                soundManager.speak(
+                                    "Wow! That's amazing! Yay! You got it right!",
+                                    isHindi = false
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_voice_sample_en_cheer")
+                        ) {
+                            Text("🎉 English Yay", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                soundManager.speak(
+                                    "अरे वाह! बहुत अच्छे! चलो बच्चों, आज कुछ नया सीखते हैं!",
+                                    isHindi = true
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_voice_sample_hi_greet")
+                        ) {
+                            Text("🇮🇳 हिन्दी नमस्ते", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                soundManager.speak(
+                                    "शाबाश! तुमने बिल्कुल सही जवाब दिया! वाह! कितना प्यारा जानवर है!",
+                                    isHindi = true
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_voice_sample_hi_cheer")
+                        ) {
+                            Text("🐾 हिन्दी शाबाश", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                     }
                 }
             }

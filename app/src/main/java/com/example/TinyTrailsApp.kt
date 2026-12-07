@@ -66,6 +66,10 @@ fun TinyTrailsApp() {
         soundManager.setVolume(appVolume)
     }
 
+    LaunchedEffect(currentLanguage) {
+        soundManager.setPreferredLanguage(currentLanguage)
+    }
+
     LaunchedEffect(backgroundMusicEnabled, appVolume) {
         musicManager.setMusicEnabled(backgroundMusicEnabled)
         musicManager.setVolume(appVolume)

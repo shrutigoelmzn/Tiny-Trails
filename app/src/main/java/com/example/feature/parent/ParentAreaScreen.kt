@@ -487,7 +487,7 @@ fun ParentAreaScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "🇬🇧 English",
+                                    text = "🇮🇳 English (India)",
                                     fontWeight = FontWeight.Bold,
                                     color = if (isEn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
