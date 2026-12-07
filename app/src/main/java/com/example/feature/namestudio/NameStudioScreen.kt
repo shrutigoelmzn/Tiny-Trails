@@ -1,5 +1,6 @@
 package com.example.feature.namestudio
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -359,6 +360,41 @@ fun NameStudioScreen(
                                         .fillMaxWidth()
                                         .testTag("name_studio_input")
                                 )
+
+                                // Save Name persistently to active learner profile
+                                val isAlreadySaved = isNameValid &&
+                                    sanitizedPreview.equals(activeProfile.name.trim(), ignoreCase = true)
+                                if (isNameValid && !isAlreadySaved) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            profileRepo.updateProfile(activeProfile.copy(name = sanitizedPreview))
+                                            soundManager.playCorrectChime()
+                                            Toast.makeText(
+                                                context,
+                                                "Saved \"$sanitizedPreview\" as your name! ✓",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("name_studio_save_name_button")
+                                    ) {
+                                        Text(
+                                            text = "Save \"$sanitizedPreview\" as My Name 💾",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                } else if (isAlreadySaved) {
+                                    Text(
+                                        text = "✓ Saved as ${activeProfile.name}'s profile name",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SuccessGreen,
+                                        modifier = Modifier.testTag("name_studio_saved_badge")
+                                    )
+                                }
 
                                 // Letter Casing Toggle Chips
                                 Row(

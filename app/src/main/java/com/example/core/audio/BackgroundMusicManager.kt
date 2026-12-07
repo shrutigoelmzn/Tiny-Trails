@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
@@ -31,25 +32,20 @@ class BackgroundMusicManager private constructor(private val context: Context) {
     private val _isMusicEnabledFlow = kotlinx.coroutines.flow.MutableStateFlow(true)
     val isMusicEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isMusicEnabledFlow
 
-    private var musicVolume = 0.50f // Soft background level
+    private var musicVolume = 0.42f // Gentle, calming background level
 
-    // Gentle, calming lullaby/nursery melody notes in Hertz (C major / Pentatonic)
-    // Notes: C4, G4, A4, G4, F4, E4, D4, C4
+    // Soothing Indian pentatonic (Raga Bhupali: Sa, Re, Ga, Pa, Dha, Sa') nursery lullaby
     private val melodyNotes = floatArrayOf(
-        261.63f, 392.00f, 440.00f, 392.00f,
-        349.23f, 329.63f, 293.66f, 261.63f,
-        392.00f, 349.23f, 329.63f, 293.66f,
-        392.00f, 349.23f, 329.63f, 293.66f,
-        261.63f, 392.00f, 440.00f, 392.00f,
-        349.23f, 329.63f, 293.66f, 261.63f
+        261.63f, 293.66f, 329.63f, 392.00f,
+        440.00f, 392.00f, 329.63f, 293.66f,
+        329.63f, 392.00f, 523.25f, 440.00f,
+        392.00f, 329.63f, 293.66f, 261.63f
     )
     private val noteDurationsMs = intArrayOf(
-        500, 500, 500, 500,
-        500, 500, 500, 1000,
-        500, 500, 500, 500,
-        500, 500, 500, 1000,
-        500, 500, 500, 500,
-        500, 500, 500, 1200
+        620, 620, 620, 900,
+        620, 620, 620, 900,
+        620, 620, 820, 620,
+        620, 620, 620, 1200
     )
 
     fun setMusicEnabled(enabled: Boolean) {
@@ -74,7 +70,7 @@ class BackgroundMusicManager private constructor(private val context: Context) {
     fun setVolume(volume: Float) {
         musicVolume = volume.coerceIn(0.0f, 1.0f)
         try {
-            audioTrack?.setVolume(musicVolume * 0.40f) // Keep background music subtle
+            audioTrack?.setVolume(musicVolume * 0.28f) // Keep background music soothing and subtle
         } catch (e: Exception) {
             Log.w(TAG, "Error setting music volume: ${e.message}")
         }
@@ -111,7 +107,7 @@ class BackgroundMusicManager private constructor(private val context: Context) {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
-                audioTrack?.setVolume(musicVolume * 0.40f)
+                audioTrack?.setVolume(musicVolume * 0.28f)
                 audioTrack?.play()
 
                 var noteIndex = 0
@@ -123,26 +119,38 @@ class BackgroundMusicManager private constructor(private val context: Context) {
 
                     val numSamples = (durationMs * sampleRate) / 1000
                     val buffer = ShortArray(numSamples)
+                    val attackSamples = (sampleRate * 0.035).toInt().coerceAtLeast(1)
+                    val releaseSamples = (sampleRate * 0.045).toInt().coerceAtLeast(1)
 
                     for (i in 0 until numSamples) {
                         val t = i.toDouble() / sampleRate
-                        // Soft music-box bell envelope (gentle attack, soft exponential decay)
-                        val attack = (i.toDouble() / (sampleRate * 0.02)).coerceAtMost(1.0)
-                        val decay = exp(-t * 3.5)
-                        val envelope = attack * decay
+                        // Smooth raised-cosine attack & release eliminate clicks between notes
+                        val attack = if (i < attackSamples) {
+                            0.5 * (1.0 - cos(PI * i / attackSamples))
+                        } else {
+                            1.0
+                        }
+                        val samplesLeft = numSamples - 1 - i
+                        val release = if (samplesLeft < releaseSamples) {
+                            0.5 * (1.0 - cos(PI * samplesLeft / releaseSamples))
+                        } else {
+                            1.0
+                        }
+                        val decay = exp(-t * 2.6)
+                        val envelope = attack * release * decay
 
-                        // Fundamental tone + subtle 2nd harmonic for warm marimba/music box warmth
+                        // Warm santoor/flute blend: soft fundamental + gentle octave shimmer
                         val s1 = sin(2.0 * PI * freq * t)
-                        val s2 = 0.25 * sin(4.0 * PI * freq * t)
-                        val sampleVal = (s1 + s2) * envelope * Short.MAX_VALUE * 0.25
+                        val s2 = 0.16 * sin(4.0 * PI * freq * t) * exp(-t * 4.5)
+                        val sampleVal = (s1 + s2) * envelope * Short.MAX_VALUE * 0.22
 
                         buffer[i] = sampleVal.toInt().coerceIn(-32768, 32767).toShort()
                     }
 
                     audioTrack?.write(buffer, 0, buffer.size)
 
-                    // Brief rest between notes
-                    delay(40)
+                    // Gentle breath between notes
+                    delay(60)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Music playback loop exception", e)

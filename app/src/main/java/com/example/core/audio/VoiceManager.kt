@@ -38,12 +38,13 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
     private val cacheDir = File(context.cacheDir, "voiced_audio_cache").apply { mkdirs() }
     private val pendingUtterances = ConcurrentHashMap<String, String>()
 
-    // Child voice acoustic parameters:
-    // pitch 1.32f shifts formant register into sweet, natural 4-6 year old child voice
-    // speechRate 0.68f is 20% slower, keeping instructions soothing, crystal clear, and easy for toddlers to follow
-    var childPitchFactor: Float = 1.32f
-    var childSpeechRate: Float = 0.68f
+    // Warm child / friendly Indian teacher vocal register:
+    // pitch 1.18f gives sweet, cheerful childlike brightness without chipmunk distortion
+    // speechRate 0.90f keeps speech clear, lively, and natural (never sluggish or robotic)
+    var childPitchFactor: Float = 1.18f
+    var childSpeechRate: Float = 0.90f
     var voiceVolume: Float = 1.0f
+    private var lastAppliedIsHindi: Boolean? = null
 
     fun setVolume(volume: Float) {
         voiceVolume = volume.coerceIn(0f, 1f)
@@ -90,9 +91,22 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale.US)
-            if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
+            // Prefer Indian English (en-IN) for warm Indian child/teacher tone,
+            // with graceful fallback to en-GB then en-US if en-IN voice data is unavailable.
+            val indianEnglish = Locale.forLanguageTag("en-IN")
+            val indianResult = tts?.setLanguage(indianEnglish)
+            val ready = if (indianResult != TextToSpeech.LANG_MISSING_DATA &&
+                indianResult != TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                true
+            } else {
+                val usResult = tts?.setLanguage(Locale.US)
+                usResult != TextToSpeech.LANG_MISSING_DATA && usResult != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+
+            if (ready) {
                 isTtsReady = true
+                lastAppliedIsHindi = null
                 applyChildVoiceTuning(isHindi = false)
                 setupUtteranceListener()
             }
@@ -100,35 +114,98 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
     }
 
     /**
-     * Applies vocal acoustic parameters tuned specifically to sound like a young, cheerful child.
+     * Applies vocal acoustic parameters tuned to a sweet, joyful Indian child / warm teacher tone.
      */
     fun applyChildVoiceTuning(isHindi: Boolean = false) {
-        val targetLocale = if (isHindi) Locale.forLanguageTag("hi-IN") else Locale.US
-        tts?.language = targetLocale
+        val engine = tts ?: return
+        val preferredLocale = if (isHindi) {
+            Locale.forLanguageTag("hi-IN")
+        } else {
+            Locale.forLanguageTag("en-IN")
+        }
+
+        val langRes = engine.setLanguage(preferredLocale)
+        val effectiveLocale = if (langRes == TextToSpeech.LANG_MISSING_DATA ||
+            langRes == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            val fallback = if (isHindi) Locale.forLanguageTag("en-IN") else Locale.US
+            val fallbackRes = engine.setLanguage(fallback)
+            if (fallbackRes == TextToSpeech.LANG_MISSING_DATA ||
+                fallbackRes == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                engine.setLanguage(Locale.US)
+                Locale.US
+            } else {
+                fallback
+            }
+        } else {
+            preferredLocale
+        }
 
         try {
-            val voices = tts?.voices
+            val voices = engine.voices
             if (!voices.isNullOrEmpty()) {
-                val candidateVoice = voices.firstOrNull { voice ->
-                    voice.locale.language == targetLocale.language &&
-                    !voice.isNetworkConnectionRequired &&
-                    (voice.name.contains("child", ignoreCase = true) ||
-                     voice.name.contains("young", ignoreCase = true) ||
-                     voice.name.contains("sfg", ignoreCase = true) ||
-                     voice.name.contains("female", ignoreCase = true))
-                } ?: voices.firstOrNull { it.locale.language == targetLocale.language }
-
-                if (candidateVoice != null) {
-                    tts?.voice = candidateVoice
+                val bestVoice = selectBestIndianChildVoice(voices, effectiveLocale, isHindi)
+                if (bestVoice != null) {
+                    engine.voice = bestVoice
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Voice selection exception: ${e.message}")
         }
 
-        // Child register: higher fundamental frequency with warm, clear enunciation
-        tts?.setPitch(childPitchFactor)
-        tts?.setSpeechRate(childSpeechRate)
+        // Sweet, lively childlike vocal register with natural clear cadence
+        engine.setPitch(childPitchFactor)
+        engine.setSpeechRate(childSpeechRate)
+        lastAppliedIsHindi = isHindi
+    }
+
+    private fun selectBestIndianChildVoice(
+        voices: Set<Voice>,
+        targetLocale: Locale,
+        isHindi: Boolean
+    ): Voice? {
+        val sameLanguageVoices = voices.filter { voice ->
+            voice.locale.language.equals(targetLocale.language, ignoreCase = true)
+        }
+        if (sameLanguageVoices.isEmpty()) return null
+
+        return sameLanguageVoices.maxByOrNull { voice ->
+            var score = 0
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            val country = voice.locale.country
+
+            // Strongly prefer Indian voices (IN) for authentic Indian accent & tone
+            if (country.equals("IN", ignoreCase = true)) score += 60
+            else if (country.equals(targetLocale.country, ignoreCase = true)) score += 20
+
+            // Prefer offline voices for instant zero-lag response
+            if (!voice.isNetworkConnectionRequired) score += 30
+
+            // Prefer higher acoustic quality neural voices
+            when {
+                voice.quality >= Voice.QUALITY_HIGH -> score += 20
+                voice.quality >= Voice.QUALITY_NORMAL -> score += 10
+            }
+
+            // Favor known warm female / child-friendly Indian & English TTS voices
+            val preferredHints = if (isHindi) {
+                listOf("hia", "hic", "female", "child", "young", "girl", "kid", "local")
+            } else {
+                listOf("ene", "ena", "enc", "sfg", "tpc", "female", "child", "young", "girl", "kid", "local")
+            }
+            if (preferredHints.any { nameLower.contains(it) }) {
+                score += 25
+            }
+
+            // De-prioritize deep male voices when selecting a warm childlike tone
+            val deepMaleHints = listOf("end", "hid", "hie", "male", "man")
+            if (deepMaleHints.any { nameLower.contains(it) } && !nameLower.contains("female")) {
+                score -= 25
+            }
+
+            score
+        }
     }
 
     private fun setupUtteranceListener() {
@@ -157,16 +234,24 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
     }
 
     /**
-     * Speaks text using the enhanced child-like voice.
-     * High fidelity, expressive inflection, and unhurried preschool cadence.
+     * Speaks text using the warm Indian child-friendly voice.
+     * High clarity, expressive inflection, and cheerful preschool cadence.
      */
     fun speakChildVoice(text: String, pitchFactor: Float = childPitchFactor, isHindi: Boolean = false) {
         if (text.isBlank()) return
 
+        val params = android.os.Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, voiceVolume)
+        }
+
         if (isTtsReady && tts != null) {
-            applyChildVoiceTuning(isHindi)
+            if (lastAppliedIsHindi != isHindi) {
+                applyChildVoiceTuning(isHindi)
+            }
+            tts?.setPitch(pitchFactor.coerceIn(0.95f, 1.30f))
+            tts?.setSpeechRate(childSpeechRate)
             val utteranceId = "utter_${System.currentTimeMillis()}_${(100..999).random()}"
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         } else {
             // Re-attempt init if not ready
             if (tts == null) {
@@ -174,8 +259,9 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
                     tts = TextToSpeech(context.applicationContext) { status ->
                         if (status == TextToSpeech.SUCCESS) {
                             isTtsReady = true
+                            lastAppliedIsHindi = null
                             applyChildVoiceTuning(isHindi)
-                            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "retry_${System.currentTimeMillis()}")
+                            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "retry_${System.currentTimeMillis()}")
                         }
                     }
                 } catch (e: Exception) {

@@ -10,7 +10,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.sin
 
 enum class AudioPromptKey {
     WATCH_DEMO,
@@ -50,6 +49,11 @@ class SoundManager private constructor(private val context: Context) {
 
     fun setVolume(volume: Float) {
         masterVolume = volume.coerceIn(0f, 1f)
+        cachedCompletionChimes = null
+        cachedSparklePcm = null
+        cachedTapPcm = null
+        cachedNudgePcm = null
+        cachedChirpPcm = null
         voiceManager.setVolume(masterVolume)
     }
 
@@ -162,6 +166,14 @@ class SoundManager private constructor(private val context: Context) {
 
     @Volatile
     private var cachedCompletionChimes: ShortArray? = null
+    @Volatile
+    private var cachedSparklePcm: ShortArray? = null
+    @Volatile
+    private var cachedTapPcm: ShortArray? = null
+    @Volatile
+    private var cachedNudgePcm: ShortArray? = null
+    @Volatile
+    private var cachedChirpPcm: ShortArray? = null
 
     /**
      * Triggers friendly, joyful, rewarding audio feedback when a child completes
@@ -175,18 +187,17 @@ class SoundManager private constructor(private val context: Context) {
     ) {
         if (!sfxEnabled) return
         scope.launch {
-            // Step 1: Sparkling harmonic celebration fanfare (pentatonic chime cascade)
+            // Step 1: Warm Raga Bhupali pentatonic celebration cascade
             val pcm = ChimeSynthesizer.synthesizeCelebrationFanfare(
                 stars = stars,
                 volume = masterVolume
             )
             playPcmAudio(pcm, sampleRate = ChimeSynthesizer.DEFAULT_SAMPLE_RATE)
-            playBabyChirp()
 
-            // Step 2: Natural acoustic decay delay so bell chimes ring out
-            delay(520)
+            // Step 2: Brief musical breathing room before spoken praise
+            delay(180)
 
-            // Step 3: Enthusiastic, child-like spoken praise tailored to the character & stars
+            // Step 3: Warm Indian child-friendly spoken praise tailored to the character & stars
             val praise = getCelebratoryPraise(
                 displayValue = displayValue,
                 stars = stars,
@@ -207,21 +218,20 @@ class SoundManager private constructor(private val context: Context) {
     }
 
     /**
-     * Plays a high-pitched sparkle chime when a star badge is tapped or awarded.
+     * Plays a warm musical star chime (Ga -> Pa -> Sa') when a star badge is earned.
      */
     fun playStarEarnedSound(starIndex: Int) {
         if (!sfxEnabled) return
         val freq = when (starIndex) {
-            0 -> 1318.51f // E6
-            1 -> 1760.00f // A6
-            else -> 2093.00f // C7
+            0 -> 659.25f   // Ga (E5)
+            1 -> 783.99f   // Pa (G5)
+            else -> 1046.50f // Sa' (C6)
         }
         playChimeSparkle(frequency = freq)
     }
 
     /**
-     * Plays short, high-pitched, child-friendly chime sounds when a tracing session
-     * is successfully completed.
+     * Plays warm pentatonic celebration chimes when a tracing session completes.
      */
     fun playCompletionChimes() {
         if (!sfxEnabled) return
@@ -234,9 +244,9 @@ class SoundManager private constructor(private val context: Context) {
     }
 
     /**
-     * Plays a single short, sparkling high-pitched chime note.
+     * Plays a single warm acoustic chime note.
      */
-    fun playChimeSparkle(frequency: Float = 2093.00f) {
+    fun playChimeSparkle(frequency: Float = 783.99f) {
         if (!sfxEnabled) return
         scope.launch {
             val pcm = ChimeSynthesizer.synthesizeSingleChime(
@@ -255,22 +265,30 @@ class SoundManager private constructor(private val context: Context) {
     fun playToneSparkle() {
         if (!sfxEnabled) return
         scope.launch {
-            playSynthesizedTone(frequency = 1318.51f, durationMs = 60) // E6
-            playSynthesizedTone(frequency = 1760.00f, durationMs = 80) // A6
+            val pcm = cachedSparklePcm ?: ChimeSynthesizer.synthesizeSparkleArpeggio(
+                volume = masterVolume
+            ).also { cachedSparklePcm = it }
+            playPcmAudio(pcm, sampleRate = ChimeSynthesizer.DEFAULT_SAMPLE_RATE)
         }
     }
 
     fun playTonePop() {
         if (!sfxEnabled) return
         scope.launch {
-            playSynthesizedTone(frequency = 820.0f, durationMs = 50)
+            val pcm = cachedTapPcm ?: ChimeSynthesizer.synthesizeSoftTap(
+                volume = masterVolume
+            ).also { cachedTapPcm = it }
+            playPcmAudio(pcm, sampleRate = ChimeSynthesizer.DEFAULT_SAMPLE_RATE)
         }
     }
 
     fun playToneGentlePulse() {
         if (!sfxEnabled) return
         scope.launch {
-            playSynthesizedTone(frequency = 440.0f, durationMs = 70)
+            val pcm = cachedNudgePcm ?: ChimeSynthesizer.synthesizeGentleNudge(
+                volume = masterVolume
+            ).also { cachedNudgePcm = it }
+            playPcmAudio(pcm, sampleRate = ChimeSynthesizer.DEFAULT_SAMPLE_RATE)
         }
     }
 
@@ -297,53 +315,10 @@ class SoundManager private constructor(private val context: Context) {
     fun playBabyChirp() {
         if (!sfxEnabled) return
         scope.launch {
-            playSynthesizedTone(frequency = 1200.0f, durationMs = 45)
-            playSynthesizedTone(frequency = 1500.0f, durationMs = 45)
-            playSynthesizedTone(frequency = 1800.0f, durationMs = 60)
-        }
-    }
-
-    private fun playSynthesizedTone(frequency: Float, durationMs: Int) {
-        try {
-            val sampleRate = 22050
-            val numSamples = (durationMs * sampleRate) / 1000
-            val sample = ShortArray(numSamples)
-
-            for (i in 0 until numSamples) {
-                val time = i.toDouble() / sampleRate
-                val envelope = when {
-                    i < numSamples * 0.10 -> i / (numSamples * 0.10)
-                    i > numSamples * 0.65 -> (numSamples - i) / (numSamples * 0.35)
-                    else -> 1.0
-                }
-                val angle = 2.0 * Math.PI * frequency * time
-                sample[i] = (sin(angle) * envelope * Short.MAX_VALUE * 0.30 * masterVolume).toInt().toShort()
-            }
-
-            val audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(numSamples * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-
-            audioTrack.write(sample, 0, numSamples)
-            audioTrack.play()
-            Thread.sleep(durationMs.toLong() + 15)
-            audioTrack.release()
-        } catch (e: Exception) {
-            Log.e("SoundManager", "AudioTrack synthesis error", e)
+            val pcm = cachedChirpPcm ?: ChimeSynthesizer.synthesizeJoyfulChirp(
+                volume = masterVolume
+            ).also { cachedChirpPcm = it }
+            playPcmAudio(pcm, sampleRate = ChimeSynthesizer.DEFAULT_SAMPLE_RATE)
         }
     }
 

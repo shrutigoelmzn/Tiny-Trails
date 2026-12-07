@@ -88,22 +88,25 @@ object ShareHelper {
 
     /**
      * Saves a rendered bitmap into app cache and launches the system share sheet
-     * to share the actual colored shape image with social/messaging apps.
+     * to share the actual PNG image with social/messaging apps.
      */
     fun shareImage(
         context: Context,
         bitmap: Bitmap,
         subject: String,
-        captionText: String,
-        chooserTitle: String = "Share Artwork 🎨",
-        fallbackMessage: String = "Artwork saved! Copied caption to clipboard 📋"
+        captionText: String = "",
+        chooserTitle: String = "Share Image 🖼️",
+        fallbackMessage: String = "Unable to open share sheet on this device.",
+        filePrefix: String = "tiny_trails_artwork",
+        includeCaptionExtra: Boolean = true
     ) {
-        // 1. Copy caption text to clipboard as immediate safe fallback
-        copyToClipboard(context, subject, captionText, showToast = false)
+        if (includeCaptionExtra && captionText.isNotBlank()) {
+            copyToClipboard(context, subject, captionText, showToast = false)
+        }
 
         try {
             val cacheFolder = File(context.cacheDir, "shared_images").apply { mkdirs() }
-            val imageFile = File(cacheFolder, "tiny_trails_artwork_${System.currentTimeMillis()}.png")
+            val imageFile = File(cacheFolder, "${filePrefix}_${System.currentTimeMillis()}.png")
 
             FileOutputStream(imageFile).use { outStream ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, outStream)
@@ -117,7 +120,9 @@ object ShareHelper {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, imageUri)
                 putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, captionText)
+                if (includeCaptionExtra && captionText.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, captionText)
+                }
                 clipData = ClipData.newUri(context.contentResolver, subject, imageUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -136,9 +141,8 @@ object ShareHelper {
 
             context.startActivity(chooser)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to share artwork image: ${e.message}", e)
-            // Fall back to sharing text/caption
-            shareText(context, subject, captionText, chooserTitle, fallbackMessage)
+            Log.e(TAG, "Failed to share image: ${e.message}", e)
+            Toast.makeText(context, fallbackMessage, Toast.LENGTH_LONG).show()
         }
     }
 }

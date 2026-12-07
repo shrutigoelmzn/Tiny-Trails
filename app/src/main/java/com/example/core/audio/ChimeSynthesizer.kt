@@ -1,37 +1,56 @@
 package com.example.core.audio
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Acoustic synthesizer that generates short, high-pitched, child-friendly chime sounds
- * for tracing completions and milestone celebrations.
+ * Warm acoustic chime & wooden marimba / Indian santoor-inspired synthesizer.
  *
- * Uses harmonic bell synthesis (Euler-Bernoulli chime overtones with fast attack and
- * natural exponential acoustic decay) to produce authentic, music-box-like chimes
- * distinct from instructional voice feedback.
+ * Uses Raga Bhupali pentatonic intervals (Sa-Re-Ga-Pa-Dha-Sa: C5, D5, E5, G5, A5, C6)
+ * with smooth raised-cosine attacks and fast-decaying musical integer harmonics so every
+ * sound feels joyful, gentle, and pleasant on mobile speakers without shrill metallic ringing.
  */
 object ChimeSynthesizer {
 
     const val DEFAULT_SAMPLE_RATE = 44100
 
-    // High-pitched celebratory arpeggio notes (C6, E6, G6, C7, G7)
+    // Warm Indian pentatonic (Raga Bhupali) completion cascade: C5, D5, E5, G5, C6
     val COMPLETION_NOTES = listOf(
-        ChimeNote(freq = 1046.50f, offsetMs = 0, decayTau = 0.32f, amplitude = 0.55f),   // C6
-        ChimeNote(freq = 1318.51f, offsetMs = 85, decayTau = 0.34f, amplitude = 0.65f),  // E6
-        ChimeNote(freq = 1567.98f, offsetMs = 170, decayTau = 0.38f, amplitude = 0.75f), // G6
-        ChimeNote(freq = 2093.00f, offsetMs = 260, decayTau = 0.44f, amplitude = 0.85f), // C7
-        ChimeNote(freq = 3135.96f, offsetMs = 360, decayTau = 0.50f, amplitude = 0.90f)  // G7 (sparkling chime tail)
+        ChimeNote(freq = 523.25f, offsetMs = 0, decayTau = 0.24f, amplitude = 0.65f),    // Sa (C5)
+        ChimeNote(freq = 587.33f, offsetMs = 75, decayTau = 0.24f, amplitude = 0.70f),   // Re (D5)
+        ChimeNote(freq = 659.25f, offsetMs = 150, decayTau = 0.28f, amplitude = 0.78f),  // Ga (E5)
+        ChimeNote(freq = 783.99f, offsetMs = 230, decayTau = 0.32f, amplitude = 0.85f),  // Pa (G5)
+        ChimeNote(freq = 1046.50f, offsetMs = 320, decayTau = 0.42f, amplitude = 0.92f)  // Sa' (C6)
     )
 
-    // Grand 3-star celebratory arpeggio notes (C6, E6, G6, C7, E7, G7)
+    // Joyful 3-star Raga Bhupali fanfare: Sa, Re, Ga, Pa, Dha, Sa'
     val THREE_STAR_FANFARE_NOTES = listOf(
-        ChimeNote(freq = 1046.50f, offsetMs = 0, decayTau = 0.35f, amplitude = 0.55f),   // C6
-        ChimeNote(freq = 1318.51f, offsetMs = 70, decayTau = 0.36f, amplitude = 0.65f),  // E6
-        ChimeNote(freq = 1567.98f, offsetMs = 140, decayTau = 0.40f, amplitude = 0.75f), // G6
-        ChimeNote(freq = 2093.00f, offsetMs = 210, decayTau = 0.44f, amplitude = 0.85f), // C7
-        ChimeNote(freq = 2637.02f, offsetMs = 280, decayTau = 0.48f, amplitude = 0.90f), // E7
-        ChimeNote(freq = 3135.96f, offsetMs = 360, decayTau = 0.55f, amplitude = 0.95f)  // G7
+        ChimeNote(freq = 523.25f, offsetMs = 0, decayTau = 0.26f, amplitude = 0.65f),    // Sa (C5)
+        ChimeNote(freq = 587.33f, offsetMs = 65, decayTau = 0.26f, amplitude = 0.70f),   // Re (D5)
+        ChimeNote(freq = 659.25f, offsetMs = 130, decayTau = 0.28f, amplitude = 0.76f),  // Ga (E5)
+        ChimeNote(freq = 783.99f, offsetMs = 200, decayTau = 0.32f, amplitude = 0.84f),  // Pa (G5)
+        ChimeNote(freq = 880.00f, offsetMs = 270, decayTau = 0.36f, amplitude = 0.88f),  // Dha (A5)
+        ChimeNote(freq = 1046.50f, offsetMs = 345, decayTau = 0.48f, amplitude = 0.95f)  // Sa' (C6)
+    )
+
+    private val SPARKLE_NOTES = listOf(
+        ChimeNote(freq = 659.25f, offsetMs = 0, decayTau = 0.14f, amplitude = 0.75f),    // Ga (E5)
+        ChimeNote(freq = 783.99f, offsetMs = 60, decayTau = 0.16f, amplitude = 0.85f),   // Pa (G5)
+        ChimeNote(freq = 1046.50f, offsetMs = 120, decayTau = 0.22f, amplitude = 0.90f)  // Sa' (C6)
+    )
+
+    private val CHIRP_NOTES = listOf(
+        ChimeNote(freq = 523.25f, offsetMs = 0, decayTau = 0.13f, amplitude = 0.75f),    // Sa (C5)
+        ChimeNote(freq = 659.25f, offsetMs = 65, decayTau = 0.15f, amplitude = 0.85f),   // Ga (E5)
+        ChimeNote(freq = 783.99f, offsetMs = 130, decayTau = 0.22f, amplitude = 0.92f)   // Pa (G5)
+    )
+
+    private val NUDGE_NOTES = listOf(
+        ChimeNote(freq = 392.00f, offsetMs = 0, decayTau = 0.08f, amplitude = 0.65f),    // G4
+        ChimeNote(freq = 329.63f, offsetMs = 55, decayTau = 0.10f, amplitude = 0.55f)    // E4
     )
 
     data class ChimeNote(
@@ -41,19 +60,81 @@ object ChimeSynthesizer {
         val amplitude: Float
     )
 
-    /**
-     * Synthesizes an extra-rewarding celebratory fanfare with shimmering higher harmonics
-     * tailored for milestone tracing completions and star achievements.
-     */
     fun synthesizeCelebrationFanfare(
         stars: Int = 3,
         sampleRate: Int = DEFAULT_SAMPLE_RATE,
-        totalDurationMs: Int = 900,
+        totalDurationMs: Int = 860,
         volume: Float = 0.85f
     ): ShortArray {
         val notes = if (stars >= 3) THREE_STAR_FANFARE_NOTES else COMPLETION_NOTES
-        val totalSamples = (totalDurationMs * sampleRate) / 1000
+        return renderNotes(notes, sampleRate, totalDurationMs, volume, peakGain = 0.78f)
+    }
+
+    fun synthesizeCompletionChimes(
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        totalDurationMs: Int = 780,
+        volume: Float = 0.85f
+    ): ShortArray {
+        return renderNotes(COMPLETION_NOTES, sampleRate, totalDurationMs, volume, peakGain = 0.76f)
+    }
+
+    fun synthesizeSparkleArpeggio(
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        volume: Float = 0.85f
+    ): ShortArray {
+        return renderNotes(SPARKLE_NOTES, sampleRate, totalDurationMs = 340, volume = volume, peakGain = 0.62f)
+    }
+
+    fun synthesizeJoyfulChirp(
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        volume: Float = 0.85f
+    ): ShortArray {
+        return renderNotes(CHIRP_NOTES, sampleRate, totalDurationMs = 350, volume = volume, peakGain = 0.65f)
+    }
+
+    fun synthesizeSoftTap(
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        volume: Float = 0.85f
+    ): ShortArray {
+        val note = listOf(
+            ChimeNote(freq = 587.33f, offsetMs = 0, decayTau = 0.045f, amplitude = 0.80f) // Warm wooden marimba D5
+        )
+        return renderNotes(note, sampleRate, totalDurationMs = 85, volume = volume, peakGain = 0.45f)
+    }
+
+    fun synthesizeGentleNudge(
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        volume: Float = 0.85f
+    ): ShortArray {
+        return renderNotes(NUDGE_NOTES, sampleRate, totalDurationMs = 170, volume = volume, peakGain = 0.42f)
+    }
+
+    /**
+     * Synthesizes a single warm wooden bell / santoor chime note (clamped to pleasant musical range).
+     */
+    fun synthesizeSingleChime(
+        frequency: Float = 783.99f,
+        durationMs: Int = 220,
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        volume: Float = 0.85f
+    ): ShortArray {
+        val warmFreq = frequency.coerceIn(440f, 1175f)
+        val notes = listOf(
+            ChimeNote(freq = warmFreq, offsetMs = 0, decayTau = (durationMs / 1000f) * 0.55f, amplitude = 0.85f)
+        )
+        return renderNotes(notes, sampleRate, durationMs, volume, peakGain = 0.60f)
+    }
+
+    private fun renderNotes(
+        notes: List<ChimeNote>,
+        sampleRate: Int,
+        totalDurationMs: Int,
+        volume: Float,
+        peakGain: Float
+    ): ShortArray {
+        val totalSamples = ((totalDurationMs * sampleRate) / 1000).coerceAtLeast(1)
         val buffer = FloatArray(totalSamples)
+        val attackSec = 0.008 // Smooth 8ms raised-cosine attack eliminates click transients
 
         for (note in notes) {
             val startSample = (note.offsetMs * sampleRate) / 1000
@@ -66,29 +147,40 @@ object ChimeSynthesizer {
                 if (bufferIdx >= totalSamples) break
 
                 val t = i.toDouble() / sampleRate
-                val attack = if (t < 0.003) (t / 0.003) else 1.0
-                val decay = exp(-t / note.decayTau)
-                val envelope = attack * decay
+                val attack = if (t < attackSec) {
+                    0.5 * (1.0 - cos(PI * t / attackSec))
+                } else {
+                    1.0
+                }
+                val mainDecay = exp(-t / note.decayTau)
+                val overtoneDecay = exp(-t / (note.decayTau * 0.45))
 
-                val fundamental = sin(2.0 * Math.PI * note.freq * t)
-                val overtone1 = 0.32 * sin(2.0 * Math.PI * (note.freq * 2.76) * t)
-                val overtone2 = 0.15 * sin(2.0 * Math.PI * (note.freq * 5.40) * t)
+                // Soft tail fade in last 10ms of clip so AudioTrack never pops at end
+                val samplesLeft = totalSamples - 1 - bufferIdx
+                val tailFade = if (samplesLeft < sampleRate / 100) {
+                    samplesLeft.toDouble() / (sampleRate / 100.0)
+                } else {
+                    1.0
+                }
 
-                val wave = (fundamental + overtone1 + overtone2) * envelope * note.amplitude
+                // Pure musical harmonics (warm marimba + Indian santoor shimmer)
+                val f1 = sin(2.0 * PI * note.freq * t)
+                val f2 = 0.24 * sin(2.0 * PI * (note.freq * 2.0) * t) * overtoneDecay
+                val f3 = 0.07 * sin(2.0 * PI * (note.freq * 3.0) * t) * overtoneDecay
+
+                val wave = (f1 * mainDecay + f2 + f3) * attack * tailFade * note.amplitude
                 buffer[bufferIdx] += wave.toFloat()
             }
         }
 
         var maxPeak = 0f
         for (sample in buffer) {
-            val absVal = kotlin.math.abs(sample)
-            if (absVal > maxPeak) {
-                maxPeak = absVal
-            }
+            val absVal = abs(sample)
+            if (absVal > maxPeak) maxPeak = absVal
         }
 
         val normFactor = if (maxPeak > 0f) {
-            (Short.MAX_VALUE * volume.coerceIn(0.1f, 1.0f) * 0.90f) / maxPeak
+            (Short.MAX_VALUE * volume.coerceIn(0.05f, 1.0f) * peakGain) / maxPeak
         } else {
             0f
         }
@@ -98,99 +190,6 @@ object ChimeSynthesizer {
             val scaled = (buffer[i] * normFactor).toInt()
             pcm[i] = scaled.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
-
-        return pcm
-    }
-
-    /**
-     * Synthesizes a cascading polyphonic chime fanfare for tracing session completion.
-     * Returns a 16-bit PCM ShortArray ready for static AudioTrack playback.
-     */
-    fun synthesizeCompletionChimes(
-        sampleRate: Int = DEFAULT_SAMPLE_RATE,
-        totalDurationMs: Int = 820,
-        volume: Float = 0.85f
-    ): ShortArray {
-        val totalSamples = (totalDurationMs * sampleRate) / 1000
-        val buffer = FloatArray(totalSamples)
-
-        for (note in COMPLETION_NOTES) {
-            val startSample = (note.offsetMs * sampleRate) / 1000
-            val noteDurationMs = totalDurationMs - note.offsetMs
-            if (noteDurationMs <= 0) continue
-            val noteSamples = (noteDurationMs * sampleRate) / 1000
-
-            for (i in 0 until noteSamples) {
-                val bufferIdx = startSample + i
-                if (bufferIdx >= totalSamples) break
-
-                val t = i.toDouble() / sampleRate
-
-                // Instant attack (3ms) to avoid clicking, followed by exponential metallic decay
-                val attack = if (t < 0.003) (t / 0.003) else 1.0
-                val decay = exp(-t / note.decayTau)
-                val envelope = attack * decay
-
-                // Harmonic bell overtones: fundamental + 2.76x + 5.40x overtone
-                val fundamental = sin(2.0 * Math.PI * note.freq * t)
-                val overtone1 = 0.30 * sin(2.0 * Math.PI * (note.freq * 2.76) * t)
-                val overtone2 = 0.12 * sin(2.0 * Math.PI * (note.freq * 5.40) * t)
-
-                val wave = (fundamental + overtone1 + overtone2) * envelope * note.amplitude
-                buffer[bufferIdx] += wave.toFloat()
-            }
-        }
-
-        // Normalize & scale to 16-bit PCM shorts without clipping
-        var maxPeak = 0f
-        for (sample in buffer) {
-            val absVal = kotlin.math.abs(sample)
-            if (absVal > maxPeak) {
-                maxPeak = absVal
-            }
-        }
-
-        val normFactor = if (maxPeak > 0f) {
-            (Short.MAX_VALUE * volume.coerceIn(0.1f, 1.0f) * 0.90f) / maxPeak
-        } else {
-            0f
-        }
-
-        val pcm = ShortArray(totalSamples)
-        for (i in 0 until totalSamples) {
-            val scaled = (buffer[i] * normFactor).toInt()
-            pcm[i] = scaled.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-        }
-
-        return pcm
-    }
-
-    /**
-     * Synthesizes a single high-pitched sparkle chime (e.g. for checkpoint or star hit).
-     */
-    fun synthesizeSingleChime(
-        frequency: Float = 2093.00f, // C7
-        durationMs: Int = 180,
-        sampleRate: Int = DEFAULT_SAMPLE_RATE,
-        volume: Float = 0.85f
-    ): ShortArray {
-        val totalSamples = (durationMs * sampleRate) / 1000
-        val pcm = ShortArray(totalSamples)
-
-        for (i in 0 until totalSamples) {
-            val t = i.toDouble() / sampleRate
-            val attack = if (t < 0.002) (t / 0.002) else 1.0
-            val decay = exp(-t / 0.14)
-            val envelope = attack * decay
-
-            val fundamental = sin(2.0 * Math.PI * frequency * t)
-            val overtone = 0.28 * sin(2.0 * Math.PI * (frequency * 2.76) * t)
-            val wave = (fundamental + overtone) * envelope
-
-            val sampleVal = (wave * Short.MAX_VALUE * 0.65f * volume.coerceIn(0f, 1f)).toInt()
-            pcm[i] = sampleVal.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-        }
-
         return pcm
     }
 }

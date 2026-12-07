@@ -232,7 +232,8 @@ object ChildVoiceExplainer {
     }
 
     fun getCertificateAudio(childName: String = "superstar"): String {
-        return "Look at your shiny diploma certificate! You are a super smart scholar! Let's show your family!"
+        val name = childName.trim().ifBlank { "superstar" }
+        return "Shabash, $name! Look at your shiny diploma certificate! You are a super smart scholar! Let's show your family!"
     }
 
     fun getColoringStudioAudio(): String {

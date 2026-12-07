@@ -89,7 +89,7 @@ class ProfileRepository private constructor(context: Context) {
     }
 
     fun addProfile(name: String, avatarEmoji: String, ageTier: AgeTier): ChildProfile {
-        val cleanedName = name.trim().take(14).ifBlank { "Explorer" }
+        val cleanedName = name.trim().take(24).ifBlank { "Explorer" }
         val profile = ChildProfile(
             id = "prof_${UUID.randomUUID().toString().take(8)}",
             name = cleanedName,
@@ -103,7 +103,7 @@ class ProfileRepository private constructor(context: Context) {
     }
 
     fun updateProfile(profile: ChildProfile) {
-        val cleaned = profile.copy(name = profile.name.trim().take(14).ifBlank { "Explorer" })
+        val cleaned = profile.copy(name = profile.name.trim().take(24).ifBlank { "Explorer" })
         val updated = _profilesFlow.value.map { if (it.id == cleaned.id) cleaned else it }
         saveProfiles(updated)
         _profilesFlow.value = updated

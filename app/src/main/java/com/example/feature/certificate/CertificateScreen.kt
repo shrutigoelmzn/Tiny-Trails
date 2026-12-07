@@ -1,7 +1,7 @@
 package com.example.feature.certificate
 
 import android.content.Context
-import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,11 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -46,9 +49,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +62,7 @@ import com.example.core.designsystem.components.KidsButton
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.core.designsystem.components.ParticleExplosionEffect
 import com.example.data.content.CharacterRepository
+import com.example.data.repository.ProfileRepository
 import com.example.data.repository.ProgressRepository
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,15 +76,41 @@ fun CertificateScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val progressRepo = remember { ProgressRepository.getInstance(context) }
+    val profileRepo = remember { ProfileRepository.getInstance(context) }
     val soundManager = remember { SoundManager.getInstance(context) }
     val progressMap by progressRepo.progressFlow.collectAsState()
+    val activeProfile by profileRepo.activeProfileFlow.collectAsState()
 
     var selectedCertId by remember { mutableStateOf(CertificateDefinitions.ALL_CERTIFICATES.first().id) }
-    var childName by remember { mutableStateOf("Little Explorer") }
-    var showEditNameDialog by remember { mutableStateOf(false) }
+    var isEditingName by remember { mutableStateOf(false) }
+    var draftName by remember(activeProfile.id, activeProfile.name) {
+        mutableStateOf(activeProfile.name)
+    }
     var showShareDialog by remember { mutableStateOf(false) }
     var celebrationTriggerCount by remember { mutableIntStateOf(0) }
+
+    val childName = if (isEditingName) {
+        draftName.ifBlank { activeProfile.name }
+    } else {
+        activeProfile.name
+    }
+
+    fun saveChildName() {
+        val cleaned = draftName.trim().take(24)
+        if (cleaned.isNotEmpty()) {
+            profileRepo.updateProfile(activeProfile.copy(name = cleaned))
+            draftName = cleaned
+            isEditingName = false
+            focusManager.clearFocus()
+            soundManager.playCorrectChime()
+            Toast.makeText(context, "Saved learner name: $cleaned ✓", Toast.LENGTH_SHORT).show()
+        } else {
+            soundManager.playToneGentlePulse()
+            Toast.makeText(context, "Please enter a name first", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val currentDate = remember {
         SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date())
@@ -221,8 +253,18 @@ fun CertificateScreen(
                             )
                         }
                         KidsButton(
-                            text = "Edit ✏️",
-                            onClick = { showEditNameDialog = !showEditNameDialog },
+                            text = if (isEditingName) "Close ✕" else "Edit ✏️",
+                            onClick = {
+                                soundManager.playButtonTap()
+                                if (isEditingName) {
+                                    draftName = activeProfile.name
+                                    isEditingName = false
+                                    focusManager.clearFocus()
+                                } else {
+                                    draftName = activeProfile.name
+                                    isEditingName = true
+                                }
+                            },
                             backgroundColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.testTag("cert_edit_name_button")
@@ -230,17 +272,69 @@ fun CertificateScreen(
                     }
                 }
 
-                if (showEditNameDialog) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = childName,
-                        onValueChange = { childName = it },
-                        label = { Text("Enter Child's Name") },
-                        singleLine = true,
+                if (isEditingName) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("cert_name_input")
-                    )
+                            .shadow(2.dp, RoundedCornerShape(16.dp)),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = draftName,
+                                onValueChange = { draftName = it.take(24) },
+                                label = { Text("Enter Child's Name") },
+                                placeholder = { Text("e.g. Aarav or Maya") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { saveChildName() }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("cert_name_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        soundManager.playButtonTap()
+                                        draftName = activeProfile.name
+                                        isEditingName = false
+                                        focusManager.clearFocus()
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("cert_cancel_name_button")
+                                ) {
+                                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                                }
+                                KidsButton(
+                                    text = "Save Name ✓",
+                                    onClick = { saveChildName() },
+                                    backgroundColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .testTag("cert_save_name_button")
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -452,10 +546,13 @@ fun CertificateScreen(
                                 .testTag("cert_action_celebrate")
                         )
 
-                        // Share & Print Certificate
+                        // Share Certificate Image
                         KidsButton(
-                            text = "Share / Print 🖨️",
+                            text = "Share Image 🖼️",
                             onClick = {
+                                if (isEditingName && draftName.trim().isNotEmpty()) {
+                                    saveChildName()
+                                }
                                 soundManager.playStarEarned()
                                 showShareDialog = true
                             },
@@ -482,7 +579,7 @@ fun CertificateScreen(
                         ) {
                             Text("🏆", fontSize = 26.sp)
                             Text(
-                                text = "Share Diploma",
+                                text = "Share Diploma Image",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -494,17 +591,17 @@ fun CertificateScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Celebrate $childName's accomplishment: ${selectedCert.title} ${selectedCert.badgeEmoji}!",
+                                text = "Share $childName's official certificate image for ${selectedCert.title} ${selectedCert.badgeEmoji}!",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            // Option 1: Share to installed apps
+                            // Option 1: Share rendered PNG certificate image to installed apps
                             KidsButton(
-                                text = "🚀 Share with Apps",
+                                text = "🖼️ Share Certificate Image",
                                 onClick = {
                                     soundManager.playButtonTap()
-                                    shareCertificate(context, childName, selectedCert, currentDate)
+                                    shareCertificateImage(context, childName, selectedCert, currentDate)
                                     showShareDialog = false
                                 },
                                 backgroundColor = MaterialTheme.colorScheme.primary,
@@ -514,28 +611,7 @@ fun CertificateScreen(
                                     .testTag("cert_share_option_apps")
                             )
 
-                            // Option 2: Copy diploma to clipboard
-                            KidsButton(
-                                text = "📋 Copy Diploma Text",
-                                onClick = {
-                                    soundManager.playButtonTap()
-                                    val shareBody = buildCertificateBody(childName, selectedCert, currentDate)
-                                    ShareHelper.copyToClipboard(
-                                        context = context,
-                                        label = "Diploma: ${selectedCert.title}",
-                                        text = shareBody,
-                                        showToast = true
-                                    )
-                                    showShareDialog = false
-                                },
-                                backgroundColor = MaterialTheme.colorScheme.secondary,
-                                contentColor = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("cert_share_option_copy")
-                            )
-
-                            // Option 3: Read aloud with child voice
+                            // Option 2: Read aloud with warm child voice
                             KidsButton(
                                 text = "🔊 Read Diploma Aloud",
                                 onClick = {
@@ -565,42 +641,38 @@ fun CertificateScreen(
                 )
             }
 
-            // Celebratory Particle Explosion
+            // Celebratory Particle Explosion (purely visual; never blocks clicks)
             if (celebrationTriggerCount > 0) {
                 ParticleExplosionEffect(
                     modifier = Modifier.fillMaxSize(),
                     isTriggered = true,
-                    triggerKey = celebrationTriggerCount
+                    triggerKey = celebrationTriggerCount,
+                    enableTapBurst = false
                 )
             }
         }
     }
 }
 
-private fun buildCertificateBody(recipient: String, cert: MilestoneCertificate, date: String): String {
-    return """
-        🎓 CERTIFICATE OF ACHIEVEMENT 🎓
-        Presented to: $recipient
-        Award: ${cert.title} ${cert.badgeEmoji}
-        Date: $date
-        
-        "${cert.description}"
-        
-        Issued by Tiny Trails Early Learning Academy ✨
-    """.trimIndent()
-}
-
-private fun shareCertificate(
+private fun shareCertificateImage(
     context: Context,
     recipient: String,
     cert: MilestoneCertificate,
     date: String
 ) {
-    val shareBody = buildCertificateBody(recipient, cert, date)
-    ShareHelper.shareText(
+    val bitmap = CertificateBitmapRenderer.render(
+        recipient = recipient,
+        cert = cert,
+        dateIssued = date
+    )
+    ShareHelper.shareImage(
         context = context,
+        bitmap = bitmap,
         subject = "Milestone Certificate: ${cert.title}",
-        body = shareBody,
-        chooserTitle = "Share / Print Certificate"
+        captionText = "",
+        chooserTitle = "Share Certificate Image 🖼️",
+        fallbackMessage = "Could not open an app to share the certificate image.",
+        filePrefix = "tiny_trails_certificate_${cert.id}",
+        includeCaptionExtra = false
     )
 }

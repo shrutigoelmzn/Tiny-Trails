@@ -23,6 +23,6 @@ fun CelebratoryParticleEffect(
         particleCount = particleCount,
         epicenter = epicenter,
         showShockwave = true,
-        enableTapBurst = true
+        enableTapBurst = false
     )
 }

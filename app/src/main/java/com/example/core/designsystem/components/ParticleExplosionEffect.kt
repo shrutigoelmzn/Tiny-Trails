@@ -9,7 +9,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -26,6 +25,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
@@ -105,7 +106,7 @@ fun ParticleExplosionEffect(
     particleCount: Int = 130,
     epicenter: Offset? = null,
     showShockwave: Boolean = true,
-    enableTapBurst: Boolean = true,
+    enableTapBurst: Boolean = false,
     onExplosionComplete: (() -> Unit)? = null
 ) {
     if (!isTriggered) return
@@ -173,35 +174,42 @@ fun ParticleExplosionEffect(
             }
         }
 
-        // Tap gesture modifier for interactive pops
+        // Passive, strictly non-consuming touch observer so sparkle overlays NEVER block
+        // or swallow clicks on buttons, cards, or navigation controls underneath.
         val tapModifier = if (enableTapBurst) {
             Modifier.pointerInput(Unit) {
-                detectTapGestures { tapPos ->
-                    val miniBurstParticles = generateExplosionParticles(
-                        count = 20,
-                        origin = tapPos,
-                        screenWidth = width,
-                        screenHeight = height,
-                        maxDistanceMultiplier = 0.42f
-                    )
-                    val burstProgress = Animatable(0f)
-                    val newBurst = TapBurst(
-                        id = System.currentTimeMillis() + Random.nextLong(1000),
-                        center = tapPos,
-                        particles = miniBurstParticles,
-                        progress = burstProgress
-                    )
-                    if (tapBursts.size >= 8) {
-                        tapBursts.removeAt(0)
-                    }
-                    tapBursts.add(newBurst)
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            val tapPos = event.changes.firstOrNull()?.position ?: continue
+                            val miniBurstParticles = generateExplosionParticles(
+                                count = 18,
+                                origin = tapPos,
+                                screenWidth = width,
+                                screenHeight = height,
+                                maxDistanceMultiplier = 0.42f
+                            )
+                            val burstProgress = Animatable(0f)
+                            val newBurst = TapBurst(
+                                id = System.currentTimeMillis() + Random.nextLong(1000),
+                                center = tapPos,
+                                particles = miniBurstParticles,
+                                progress = burstProgress
+                            )
+                            if (tapBursts.size >= 8) {
+                                tapBursts.removeAt(0)
+                            }
+                            tapBursts.add(newBurst)
 
-                    scope.launch {
-                        burstProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 750, easing = LinearOutSlowInEasing)
-                        )
-                        tapBursts.remove(newBurst)
+                            scope.launch {
+                                burstProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 750, easing = LinearOutSlowInEasing)
+                                )
+                                tapBursts.remove(newBurst)
+                            }
+                        }
                     }
                 }
             }
