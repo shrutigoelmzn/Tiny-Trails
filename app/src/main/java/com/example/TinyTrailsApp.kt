@@ -56,6 +56,8 @@ fun TinyTrailsApp() {
     val audioFeedbackEnabled by preferencesRepo.audioFeedbackEnabledFlow.collectAsState(initial = true)
     val backgroundMusicEnabled by preferencesRepo.backgroundMusicEnabledFlow.collectAsState(initial = true)
     val appVolume by preferencesRepo.appVolumeFlow.collectAsState(initial = 0.80f)
+    val voiceSpeed by preferencesRepo.voiceSpeedFlow.collectAsState(initial = 0.95f)
+    val voiceVolume by preferencesRepo.voiceVolumeFlow.collectAsState(initial = 0.90f)
 
     val soundManager = remember { SoundManager.getInstance(context) }
     val musicManager = remember { BackgroundMusicManager.getInstance(context) }
@@ -64,6 +66,11 @@ fun TinyTrailsApp() {
     LaunchedEffect(audioFeedbackEnabled, appVolume) {
         soundManager.setSfxEnabled(audioFeedbackEnabled)
         soundManager.setVolume(appVolume)
+    }
+
+    LaunchedEffect(voiceSpeed, voiceVolume) {
+        soundManager.setVoiceSpeed(voiceSpeed)
+        soundManager.setVoiceVolume(voiceVolume)
     }
 
     LaunchedEffect(currentLanguage) {
@@ -392,6 +399,8 @@ fun TinyTrailsApp() {
                         audioFeedbackEnabled = audioFeedbackEnabled,
                         backgroundMusicEnabled = backgroundMusicEnabled,
                         appVolume = appVolume,
+                        voiceSpeed = voiceSpeed,
+                        voiceVolume = voiceVolume,
                         onThemeChange = { newMode ->
                             scope.launch { preferencesRepo.setThemeMode(newMode) }
                         },
@@ -406,6 +415,14 @@ fun TinyTrailsApp() {
                         },
                         onVolumeChange = { volume ->
                             scope.launch { preferencesRepo.setAppVolume(volume) }
+                        },
+                        onVoiceSpeedChange = { speed ->
+                            soundManager.setVoiceSpeed(speed)
+                            scope.launch { preferencesRepo.setVoiceSpeed(speed) }
+                        },
+                        onVoiceVolumeChange = { volume ->
+                            soundManager.setVoiceVolume(volume)
+                            scope.launch { preferencesRepo.setVoiceVolume(volume) }
                         },
                         onNavigateParent = {
                             navController.navigate("parent")

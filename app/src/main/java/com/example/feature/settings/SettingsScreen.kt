@@ -13,25 +13,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -39,14 +38,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -55,18 +52,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.core.audio.GeminiChildVoiceEngine
-import com.example.core.audio.NeuralVoiceState
 import com.example.core.audio.SoundManager
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.data.model.ThemeMode
 
 /**
- * Dedicated, uncrowded Settings screen displaying all options:
- * - Prominent, beautiful Theme Selection at the top with live preview colors
- * - Language switcher (English / Hindi)
- * - Background music and SFX toggles
- * - Volume slider
+ * Friendly, uncrowded Settings screen for parents and kids:
+ * - Prominent Bilingual AI Child Voice Studio (English/Hindi, speaking speed presets & slider,
+ *   dedicated AI voice volume slider, instant sample phrases & custom phrase tester)
+ * - Theme Selection with live palette preview colors
+ * - Background music, voice guidance toggles, and Music & Chimes volume slider
  * - Quick shortcuts to Parent Zone, Progress Tracker, and Milestone Certificates
  */
 @Composable
@@ -77,11 +72,15 @@ fun SettingsScreen(
     audioFeedbackEnabled: Boolean,
     backgroundMusicEnabled: Boolean,
     appVolume: Float,
+    voiceSpeed: Float = 0.95f,
+    voiceVolume: Float = 0.90f,
     onThemeChange: (ThemeMode) -> Unit,
     onLanguageChange: (String) -> Unit,
     onAudioFeedbackChange: (Boolean) -> Unit,
     onBackgroundMusicChange: (Boolean) -> Unit,
     onVolumeChange: (Float) -> Unit,
+    onVoiceSpeedChange: (Float) -> Unit = {},
+    onVoiceVolumeChange: (Float) -> Unit = {},
     onNavigateParent: () -> Unit,
     onNavigateProgress: () -> Unit,
     onNavigateCertificates: () -> Unit
@@ -100,18 +99,40 @@ fun SettingsScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // ==========================================
-            // 1. PROMINENT THEME SELECTION SECTION
-            // ==========================================
-            Card(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .verticalScroll(scrollState)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // ==========================================
+                // 1. BILINGUAL AI CHILD VOICE STUDIO
+                // ==========================================
+                VoiceStudioCard(
+                    soundManager = soundManager,
+                    currentLanguage = currentLanguage,
+                    audioFeedbackEnabled = audioFeedbackEnabled,
+                    voiceSpeed = voiceSpeed,
+                    voiceVolume = voiceVolume,
+                    onLanguageChange = onLanguageChange,
+                    onEnableAudioFeedback = { onAudioFeedbackChange(true) },
+                    onVoiceSpeedChange = onVoiceSpeedChange,
+                    onVoiceVolumeChange = onVoiceVolumeChange
+                )
+
+                // ==========================================
+                // 2. THEME SELECTION SECTION
+                // ==========================================
+                Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
@@ -182,233 +203,6 @@ fun SettingsScreen(
                         },
                         tag = "settings_theme_space_adventure"
                     )
-                }
-            }
-
-            // ==========================================
-            // 2. LANGUAGE SELECTION SECTION
-            // ==========================================
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(3.dp, RoundedCornerShape(24.dp))
-                    .testTag("settings_language_card")
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("🌐", fontSize = 28.sp)
-                        Column {
-                            Text(
-                                text = stringResource(R.string.language_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Narration voice, phonics & UI language",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        LanguageOptionCard(
-                            flag = "🇮🇳",
-                            label = "English (India)",
-                            subLabel = "Indian Child Voice",
-                            isSelected = currentLanguage != "hi",
-                            onClick = {
-                                soundManager.playButtonTap()
-                                onLanguageChange("en")
-                                soundManager.setPreferredLanguage("en")
-                                soundManager.speak(
-                                    "Hey little champ! Are you ready to learn?",
-                                    isHindi = false
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                            tag = "settings_lang_en"
-                        )
-
-                        LanguageOptionCard(
-                            flag = "🇮🇳",
-                            label = "हिन्दी",
-                            subLabel = "नन्ही हिंदी आवाज़",
-                            isSelected = currentLanguage == "hi",
-                            onClick = {
-                                soundManager.playButtonTap()
-                                onLanguageChange("hi")
-                                soundManager.setPreferredLanguage("hi")
-                                soundManager.speak(
-                                    "अरे वाह! चलो बच्चों, आज कुछ नया सीखते हैं!",
-                                    isHindi = true
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                            tag = "settings_lang_hi"
-                        )
-                    }
-                }
-            }
-
-            // ==========================================
-            // 2B. CUTE INDIAN CHILD VOICE PREVIEW STUDIO
-            // ==========================================
-            val neuralVoiceState by soundManager.voiceState.collectAsState()
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(3.dp, RoundedCornerShape(24.dp))
-                    .testTag("settings_voice_studio_card")
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("👧🏽", fontSize = 30.sp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Chutki — Indian Child Voice",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Neural TTS (${GeminiChildVoiceEngine.MODEL_NAME} • ${GeminiChildVoiceEngine.VOICE_NAME})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (neuralVoiceState is NeuralVoiceState.Synthesizing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.5.dp
-                            )
-                        }
-                    }
-
-                    // Live transparent status / error visibility
-                    when (val st = neuralVoiceState) {
-                        is NeuralVoiceState.Synthesizing -> {
-                            Text(
-                                text = if (st.isHindi) "✨ हिंदी में प्यारी आवाज़ तैयार हो रही है..." else "✨ Creating cute Indian child voice...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        is NeuralVoiceState.Speaking -> {
-                            Text(
-                                text = if (st.fromCache) "🔊 Speaking (instant cached neural voice)" else "🔊 Speaking live neural Indian voice",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        is NeuralVoiceState.Error -> {
-                            Text(
-                                text = "⚠️ Neural voice note: ${st.message}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.testTag("settings_voice_error_text")
-                            )
-                        }
-                        NeuralVoiceState.Idle -> {
-                            Text(
-                                text = "Tap any phrase below to hear your cute bilingual friend:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                soundManager.speak(
-                                    "Hey little champ! Are you ready to learn? Let's learn some new words!",
-                                    isHindi = false
-                                )
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_voice_sample_en_greet")
-                        ) {
-                            Text("🇮🇳 English Hi", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                soundManager.speak(
-                                    "Wow! That's amazing! Yay! You got it right!",
-                                    isHindi = false
-                                )
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_voice_sample_en_cheer")
-                        ) {
-                            Text("🎉 English Yay", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                soundManager.speak(
-                                    "अरे वाह! बहुत अच्छे! चलो बच्चों, आज कुछ नया सीखते हैं!",
-                                    isHindi = true
-                                )
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_voice_sample_hi_greet")
-                        ) {
-                            Text("🇮🇳 हिन्दी नमस्ते", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                soundManager.speak(
-                                    "शाबाश! तुमने बिल्कुल सही जवाब दिया! वाह! कितना प्यारा जानवर है!",
-                                    isHindi = true
-                                )
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_voice_sample_hi_cheer")
-                        ) {
-                            Text("🐾 हिन्दी शाबाश", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
                 }
             }
 
@@ -568,13 +362,13 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.VolumeUp,
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "App Volume",
+                                    text = "Music & Chimes Volume",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -660,7 +454,8 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -784,65 +579,6 @@ private fun ThemeSelectCard(
 }
 
 /**
- * Clean Language option card
- */
-@Composable
-private fun LanguageOptionCard(
-    flag: String,
-    label: String,
-    subLabel: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tag: String
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        ),
-        modifier = modifier
-            .border(
-                width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(flag, fontSize = 28.sp)
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (isSelected) {
-                Text(
-                    text = "Selected ✓",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
-}
-
-/**
  * Shortcut navigation card
  */
 @Composable
@@ -858,13 +594,14 @@ private fun ShortcutCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

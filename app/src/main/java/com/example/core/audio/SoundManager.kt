@@ -38,6 +38,8 @@ class SoundManager private constructor(private val context: Context) {
     private val scope = CoroutineScope(Dispatchers.Default)
     private var sfxEnabled = true
     private var masterVolume = 0.85f
+    private var voiceVolume = 0.90f
+    private var voiceSpeed = 0.95f
     @Volatile
     private var preferredLanguage: String = "en"
 
@@ -55,6 +57,9 @@ class SoundManager private constructor(private val context: Context) {
 
     fun setSfxEnabled(enabled: Boolean) {
         sfxEnabled = enabled
+        if (!enabled) {
+            voiceManager.stopSpeaking()
+        }
     }
 
     fun isSfxEnabled(): Boolean = sfxEnabled
@@ -66,7 +71,24 @@ class SoundManager private constructor(private val context: Context) {
         cachedTapPcm = null
         cachedNudgePcm = null
         cachedChirpPcm = null
-        voiceManager.setVolume(masterVolume)
+    }
+
+    fun setVoiceVolume(volume: Float) {
+        voiceVolume = volume.coerceIn(0.10f, 1f)
+        voiceManager.setVolume(voiceVolume)
+    }
+
+    fun getVoiceVolume(): Float = voiceVolume
+
+    fun setVoiceSpeed(speed: Float) {
+        voiceSpeed = speed.coerceIn(0.70f, 1.30f)
+        voiceManager.setVoiceSpeed(voiceSpeed)
+    }
+
+    fun getVoiceSpeed(): Float = voiceSpeed
+
+    fun stopSpeaking() {
+        voiceManager.stopSpeaking()
     }
 
     fun getVolume(): Float = masterVolume

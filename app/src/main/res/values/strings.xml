@@ -190,4 +190,17 @@
     <string name="tooltip_label">show tooltip</string>
     <string name="trace_instruction">Touch the yellow star and follow the dotted line!</string>
     <string name="undo">Undo</string>
+    <string name="voice_studio_title">Chutki — AI Child Voice</string>
+    <string name="voice_studio_subtitle">Bilingual Indian English &amp; Hindi friend</string>
+    <string name="voice_speed_title">Speaking Speed</string>
+    <string name="voice_volume_title">AI Voice Volume</string>
+    <string name="voice_test_samples_title">Tap to Test Chutki\'s Voice</string>
+    <string name="voice_custom_title">Try Your Own Words</string>
+    <string name="voice_custom_hint_en">Type anything in English or Hindi…</string>
+    <string name="voice_custom_hint_hi">हिंदी या अंग्रेज़ी में कुछ भी लिखें…</string>
+    <string name="voice_speak_action">Speak</string>
+    <string name="voice_stop_action">Stop</string>
+    <string name="voice_reset_defaults">Reset Defaults</string>
+    <string name="voice_muted_notice">Voice narration is muted</string>
+    <string name="voice_unmute_action">Turn On</string>
 </resources>

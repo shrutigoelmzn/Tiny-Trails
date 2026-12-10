@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -48,14 +49,19 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
     var preferredLanguage: String = "en"
 
     @Volatile
-    var voiceVolume: Float = 1.0f
+    var voiceVolume: Float = 0.90f
+        private set
 
-    // Natural on-device Indian fallback acoustics (gentle warmth, never pitch-shifted baby robot)
+    @Volatile
+    var voiceSpeed: Float = 0.95f
+        private set
+
+    // Natural on-device Indian fallback pitch (gentle warmth, never pitch-shifted baby robot)
     var localFallbackPitch: Float = 1.08f
-    var localFallbackSpeechRate: Float = 0.88f
 
     private var activeSpeechJob: Job? = null
     private var activeAudioTrack: AudioTrack? = null
+    private var activePaceTier: VoicePaceTier = VoicePaceTier.NORMAL
     private val trackLock = Any()
     private val speechGeneration = AtomicLong(0L)
 
@@ -83,6 +89,32 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
             } catch (e: Exception) {
                 Log.w(TAG, "Error setting volume: ${e.message}")
             }
+        }
+    }
+
+    fun setVoiceSpeed(speed: Float) {
+        voiceSpeed = speed.coerceIn(0.70f, 1.30f)
+        try {
+            tts?.setSpeechRate(voiceSpeed)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error updating fallback TTS speed: ${e.message}")
+        }
+        synchronized(trackLock) {
+            val track = activeAudioTrack ?: return
+            applyPitchPreservingSpeed(track, activePaceTier)
+        }
+    }
+
+    private fun applyPitchPreservingSpeed(track: AudioTrack, paceTier: VoicePaceTier) {
+        try {
+            // Fine speed ratio relative to the synthesized pace tier, preserving exact vocal pitch (1.0f)
+            val ratio = (voiceSpeed / paceTier.nominalSpeed).coerceIn(0.84f, 1.20f)
+            val params = PlaybackParams()
+                .setSpeed(ratio)
+                .setPitch(1.0f)
+            track.playbackParams = params
+        } catch (e: Exception) {
+            Log.w(TAG, "PlaybackParams speed adjustment skipped: ${e.message}")
         }
     }
 
@@ -123,14 +155,15 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
             try {
                 val neuralResult = neuralEngine.synthesizeSpeech(
                     text = text,
-                    isHindi = resolvedHindi
+                    isHindi = resolvedHindi,
+                    voiceSpeed = voiceSpeed
                 )
 
                 // Drop stale speech if a newer utterance was triggered while synthesizing
                 if (!isActive || speechGeneration.get() != token) return@launch
 
                 neuralResult.onSuccess { clip ->
-                    playRawPcmBytes(clip.pcmBytes, clip.sampleRate, token)
+                    playRawPcmBytes(clip.pcmBytes, clip.sampleRate, clip.paceTier, token)
                     if (speechGeneration.get() == token) {
                         neuralEngine.markIdle()
                     }
@@ -181,9 +214,14 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
 
     /**
      * Streams synthesized 16-bit mono PCM bytes directly through AudioTrack at the exact
-     * neural sample rate (typically 24 kHz) with zero artificial pitch distortion.
+     * neural sample rate (typically 24 kHz) with pitch-preserving fine speed tuning.
      */
-    private fun playRawPcmBytes(pcmBytes: ByteArray, sampleRate: Int, token: Long) {
+    private fun playRawPcmBytes(
+        pcmBytes: ByteArray,
+        sampleRate: Int,
+        paceTier: VoicePaceTier,
+        token: Long
+    ) {
         if (pcmBytes.size < 2) return
         val alignedLength = pcmBytes.size - (pcmBytes.size % 2)
 
@@ -225,11 +263,13 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
                 }
             }
             activeAudioTrack = track
+            activePaceTier = paceTier
         }
 
         try {
             track.setVolume(voiceVolume)
             track.play()
+            applyPitchPreservingSpeed(track, paceTier)
 
             val chunkSize = minBuf.coerceAtLeast(4096)
             var offset = 0
@@ -295,7 +335,7 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
         }
 
         engine.setPitch(localFallbackPitch)
-        engine.setSpeechRate(localFallbackSpeechRate)
+        engine.setSpeechRate(voiceSpeed)
         lastAppliedIsHindi = isHindi
     }
 
@@ -346,6 +386,7 @@ class VoiceManager private constructor(private val context: Context) : TextToSpe
         if (lastAppliedIsHindi != isHindi) {
             applyLocalIndianVoiceTuning(isHindi)
         }
+        engine.setSpeechRate(voiceSpeed)
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, voiceVolume)
         }

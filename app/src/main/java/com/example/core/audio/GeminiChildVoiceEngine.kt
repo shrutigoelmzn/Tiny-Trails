@@ -33,10 +33,25 @@ sealed interface NeuralVoiceState {
     data class Error(val message: String) : NeuralVoiceState
 }
 
+enum class VoicePaceTier(val cacheTag: String, val nominalSpeed: Float) {
+    GENTLE("slow", 0.80f),
+    NORMAL("normal", 1.00f),
+    LIVELY("lively", 1.15f);
+
+    companion object {
+        fun fromSpeed(speed: Float): VoicePaceTier = when {
+            speed < 0.88f -> GENTLE
+            speed > 1.08f -> LIVELY
+            else -> NORMAL
+        }
+    }
+}
+
 data class SynthesizedAudioClip(
     val pcmBytes: ByteArray,
     val sampleRate: Int,
-    val fromCache: Boolean
+    val fromCache: Boolean,
+    val paceTier: VoicePaceTier = VoicePaceTier.NORMAL
 )
 
 /**
@@ -81,23 +96,25 @@ class GeminiChildVoiceEngine(context: Context) {
 
     /**
      * Synthesizes (or retrieves from disk cache) natural 16-bit PCM speech for [text]
-     * in either Hindi (hi-IN) or Indian English (en-IN).
+     * in either Hindi (hi-IN) or Indian English (en-IN), shaped to [voiceSpeed].
      */
     suspend fun synthesizeSpeech(
         text: String,
-        isHindi: Boolean
+        isHindi: Boolean,
+        voiceSpeed: Float = 0.95f
     ): Result<SynthesizedAudioClip> {
         val cleanText = sanitizeForSpeech(text)
         if (cleanText.isBlank()) {
             return Result.failure(IllegalArgumentException("Spoken text is empty"))
         }
 
+        val paceTier = VoicePaceTier.fromSpeed(voiceSpeed)
         val langTag = if (isHindi) LOCALE_HINDI_INDIA else LOCALE_INDIAN_ENGLISH
-        val cacheKey = sha256("$CACHE_SCHEMA_VERSION|$VOICE_NAME|$langTag|$cleanText")
+        val cacheKey = sha256("$CACHE_SCHEMA_VERSION|$VOICE_NAME|$langTag|${paceTier.cacheTag}|$cleanText")
         val cachedFile = File(cacheDir, "$cacheKey.pcm")
 
         // 1. Instant zero-latency playback from on-disk neural audio cache
-        readCachedClip(cachedFile)?.let { cached ->
+        readCachedClip(cachedFile, paceTier)?.let { cached ->
             _state.value = NeuralVoiceState.Speaking(cleanText, isHindi, fromCache = true)
             return Result.success(cached)
         }
@@ -106,7 +123,7 @@ class GeminiChildVoiceEngine(context: Context) {
         _state.value = NeuralVoiceState.Synthesizing(cleanText, isHindi)
         return try {
             val model = if (isHindi) hindiModel else indianEnglishModel
-            val directedPrompt = buildChildStylePrompt(cleanText, isHindi)
+            val directedPrompt = buildChildStylePrompt(cleanText, isHindi, paceTier)
 
             val response = withTimeout(SYNTHESIS_TIMEOUT_MS) {
                 model.generateContent(directedPrompt)
@@ -125,7 +142,7 @@ class GeminiChildVoiceEngine(context: Context) {
                 return Result.failure(IllegalStateException(msg))
             }
 
-            val parsed = extractPcmAndSampleRate(audioPart.inlineData, audioPart.mimeType)
+            val parsed = extractPcmAndSampleRate(audioPart.inlineData, audioPart.mimeType, paceTier)
             if (parsed.pcmBytes.isEmpty()) {
                 val msg = "Neural voice audio payload was empty."
                 Log.e(TAG, msg)
@@ -163,15 +180,20 @@ class GeminiChildVoiceEngine(context: Context) {
      * Crafts a consistent director's prompt that produces a cute, innocent, playful
      * 4–7 year old Indian girl child voice in Indian English or Hindi without pitch hacks.
      */
-    private fun buildChildStylePrompt(text: String, isHindi: Boolean): String {
+    private fun buildChildStylePrompt(text: String, isHindi: Boolean, paceTier: VoicePaceTier): String {
+        val paceCue = when (paceTier) {
+            VoicePaceTier.GENTLE -> "very slowly, gently, and extra clearly with soft pauses so a young toddler can easily repeat every word"
+            VoicePaceTier.NORMAL -> "slowly, clearly, softly, and with playful cartoon-friend excitement and gentle natural pauses"
+            VoicePaceTier.LIVELY -> "at an upbeat, lively, cheerful cartoon-friend pace while staying crystal clear and easy for kids to follow"
+        }
         return if (isHindi) {
             "Speak the following Hindi line aloud in a cute, sweet, innocent, cheerful 5-year-old Indian girl child's voice " +
-                "with a completely natural native Indian Hindi accent. Speak slowly, clearly, softly, and with playful cartoon-friend excitement " +
-                "and gentle pauses, like an adorable Indian kids show friend teaching a young child. Speak ONLY the line inside the quotes:\n\"$text\""
+                "with a completely natural native Indian Hindi accent. Speak $paceCue, like an adorable Indian kids show friend teaching a young child. " +
+                "Speak ONLY the line inside the quotes:\n\"$text\""
         } else {
             "Speak the following English line aloud in a cute, sweet, innocent, cheerful 5-year-old Indian girl child's voice " +
-                "with a warm, completely natural Indian English accent (never American or British). Speak slowly, clearly, softly, and with playful " +
-                "cartoon-friend excitement and gentle natural pauses, celebrating and encouraging a young learner. Speak ONLY the line inside the quotes:\n\"$text\""
+                "with a warm, completely natural Indian English accent (never American or British). Speak $paceCue, celebrating and encouraging a young learner. " +
+                "Speak ONLY the line inside the quotes:\n\"$text\""
         }
     }
 
@@ -197,7 +219,11 @@ class GeminiChildVoiceEngine(context: Context) {
         return sb.toString().replace(Regex("\\s+"), " ").trim()
     }
 
-    private fun extractPcmAndSampleRate(rawBytes: ByteArray, mimeType: String): SynthesizedAudioClip {
+    private fun extractPcmAndSampleRate(
+        rawBytes: ByteArray,
+        mimeType: String,
+        paceTier: VoicePaceTier
+    ): SynthesizedAudioClip {
         // Check if payload has a RIFF/WAVE header and extract PCM body + sample rate
         if (rawBytes.size > 44 &&
             rawBytes[0] == 'R'.code.toByte() &&
@@ -217,7 +243,8 @@ class GeminiChildVoiceEngine(context: Context) {
                     return SynthesizedAudioClip(
                         pcmBytes = rawBytes.copyOfRange(dataStart, dataEnd),
                         sampleRate = sampleRate,
-                        fromCache = false
+                        fromCache = false,
+                        paceTier = paceTier
                     )
                 }
                 offset += 8 + chunkSize.coerceAtLeast(0)
@@ -230,11 +257,12 @@ class GeminiChildVoiceEngine(context: Context) {
         return SynthesizedAudioClip(
             pcmBytes = rawBytes,
             sampleRate = parsedRate.coerceIn(8000, 48000),
-            fromCache = false
+            fromCache = false,
+            paceTier = paceTier
         )
     }
 
-    private fun readCachedClip(file: File): SynthesizedAudioClip? {
+    private fun readCachedClip(file: File, paceTier: VoicePaceTier): SynthesizedAudioClip? {
         if (!file.exists() || file.length() <= 8) return null
         return try {
             val allBytes = file.readBytes()
@@ -244,7 +272,8 @@ class GeminiChildVoiceEngine(context: Context) {
             SynthesizedAudioClip(
                 pcmBytes = allBytes.copyOfRange(4, allBytes.size),
                 sampleRate = sampleRate,
-                fromCache = true
+                fromCache = true,
+                paceTier = paceTier
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read cached neural audio clip: ${e.message}")
