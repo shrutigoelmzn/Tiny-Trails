@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.ads.ChildSafeNativeAdCard
 import com.example.core.audio.SoundManager
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.data.model.ThemeMode
@@ -453,6 +454,13 @@ fun SettingsScreen(
                     )
                 }
             }
+
+                // ==========================================
+                // 5. CLEARLY SEPARATED NATIVE ADVANCED AD (GROWN-UP SETTINGS FOOTER)
+                // ==========================================
+                ChildSafeNativeAdCard(
+                    testTagName = "settings_native_ad_card"
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
             }

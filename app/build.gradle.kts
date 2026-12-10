@@ -19,7 +19,36 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Debug mode ALWAYS uses official Google AdMob Test IDs to prevent invalid traffic
+            val debugAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
+            val debugInterstitialId = "ca-app-pub-3940256099942544/1033173712"
+            val debugNativeId = "ca-app-pub-3940256099942544/2247696110"
+
+            manifestPlaceholders["admobAppId"] = debugAdmobAppId
+            buildConfigField("boolean", "AD_TEST_MODE", "true")
+            buildConfigField("String", "ADMOB_APP_ID", "\"$debugAdmobAppId\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$debugInterstitialId\"")
+            buildConfigField("String", "ADMOB_NATIVE_ADVANCED_ID", "\"$debugNativeId\"")
+        }
         release {
+            // Release mode uses your production AdMob IDs (replace fallback strings or set env vars before Play Store upload)
+            val releaseAdmobAppId = System.getenv("ADMOB_RELEASE_APP_ID")
+                ?.takeIf { it.isNotBlank() }
+                ?: "ca-app-pub-3940256099942544~3347511713"
+            val releaseInterstitialId = System.getenv("ADMOB_RELEASE_INTERSTITIAL_ID")
+                ?.takeIf { it.isNotBlank() }
+                ?: "ca-app-pub-3940256099942544/1033173712"
+            val releaseNativeId = System.getenv("ADMOB_RELEASE_NATIVE_ID")
+                ?.takeIf { it.isNotBlank() }
+                ?: "ca-app-pub-3940256099942544/2247696110"
+
+            manifestPlaceholders["admobAppId"] = releaseAdmobAppId
+            buildConfigField("boolean", "AD_TEST_MODE", "false")
+            buildConfigField("String", "ADMOB_APP_ID", "\"$releaseAdmobAppId\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$releaseInterstitialId\"")
+            buildConfigField("String", "ADMOB_NATIVE_ADVANCED_ID", "\"$releaseNativeId\"")
+
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -58,6 +87,9 @@ dependencies {
     implementation(libs.firebase.ai)
     implementation(libs.firebase.appcheck.recaptcha)
     implementation(libs.firebase.appcheck.debug)
+
+    // Google Mobile Ads SDK (Families Self-Certified, configured strictly for child-directed G-rated ads)
+    implementation(libs.play.services.ads)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

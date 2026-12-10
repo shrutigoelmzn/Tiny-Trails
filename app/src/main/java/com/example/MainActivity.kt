@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.example.core.ads.AdManager
 import com.example.core.audio.BackgroundMusicManager
 import com.example.core.audio.SoundManager
 import com.example.core.audio.VoiceManager
@@ -23,18 +24,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AdManager.getInstance(applicationContext).attachActivity(this)
         BackgroundMusicManager.getInstance(applicationContext).start()
     }
 
     override fun onPause() {
         super.onPause()
+        AdManager.getInstance(applicationContext).detachActivity(this)
         BackgroundMusicManager.getInstance(applicationContext).stop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        SoundManager.getInstance(applicationContext).shutdown()
-        VoiceManager.getInstance(applicationContext).shutdown()
+        AdManager.getInstance(applicationContext).detachActivity(this)
+        if (isFinishing) {
+            AdManager.getInstance(applicationContext).destroyNativeAd()
+            SoundManager.getInstance(applicationContext).shutdown()
+            VoiceManager.getInstance(applicationContext).shutdown()
+        }
         BackgroundMusicManager.getInstance(applicationContext).stop()
     }
 }

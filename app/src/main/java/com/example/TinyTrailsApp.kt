@@ -258,6 +258,10 @@ fun TinyTrailsApp() {
                     val charId = backStackEntry.arguments?.getString("characterId") ?: "num_1"
                     val stars = backStackEntry.arguments?.getInt("stars") ?: 3
 
+                    LaunchedEffect(Unit) {
+                        adManager.preloadInterstitial()
+                    }
+
                     RewardScreen(
                         characterId = charId,
                         starsEarned = stars,

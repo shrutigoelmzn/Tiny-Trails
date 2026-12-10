@@ -60,6 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
+import com.example.core.ads.AdConfig
+import com.example.core.ads.AdLoadState
+import com.example.core.ads.AdManager
+import com.example.core.ads.AdPlacement
+import com.example.core.ads.ChildSafeNativeAdCard
 import com.example.core.designsystem.components.KidsTopBar
 import com.example.data.content.CharacterRepository
 import com.example.data.content.PhonicsAndWordsCatalog
@@ -225,6 +233,7 @@ fun ParentAreaScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -520,6 +529,14 @@ fun ParentAreaScreen(
                 }
             }
 
+            // Child-Safe Families Ad Policy & Live Preview Controls (Grown-Ups Only)
+            ParentFamiliesAdComplianceCard()
+
+            // Clearly separated Native Advanced Ad (behind Parent Gate)
+            ChildSafeNativeAdCard(
+                testTagName = "parent_native_ad_card"
+            )
+
             // Reset Active Profile Progress Section
             Spacer(modifier = Modifier.height(6.dp))
             Button(
@@ -690,4 +707,138 @@ private fun ProgressCard(
             )
         }
     }
+}
+
+@Composable
+private fun ParentFamiliesAdComplianceCard() {
+    val context = LocalContext.current
+    val adManager = remember { AdManager.getInstance(context) }
+    val interstitialState by adManager.interstitialState.collectAsState()
+    val nativeState by adManager.nativeAdState.collectAsState()
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        adManager.preloadInterstitial()
+    }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(4.dp, RoundedCornerShape(20.dp))
+            .testTag("parent_ad_safety_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "🛡️ Child-Safe Ads",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (AdConfig.isTestMode) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    }
+                ) {
+                    Text(
+                        text = AdConfig.modeBadgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (AdConfig.isTestMode) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("parent_ad_mode_badge")
+                    )
+                }
+            }
+            Text(
+                text = "Configured strictly for Google Play Families: Non-personalized (TFCD + TFUA), G-rated content only, and Advertising ID (AD_ID) removed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "✅ Interstitial Ads: Active at post-lesson breaks only (3-min cooldown) • ${formatAdState(interstitialState)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "✅ Native Advanced Ads: Active in clearly labeled parent & settings footers • ${formatAdState(nativeState)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "🚫 App Open Ads: Disabled (Prohibited by Google Play Families Policy for child-directed apps)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            if (AdConfig.showDeveloperTestControls) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            adManager.showSafeTransitionAd(
+                                placement = AdPlacement.PARENT_PREVIEW_TEST,
+                                bypassCooldown = true
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("parent_test_interstitial_button")
+                    ) {
+                        Text("Test Interstitial", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { adManager.loadNativeAd(forceRefresh = true) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("parent_refresh_native_button")
+                    ) {
+                        Text("Reload Native Ad", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatAdState(state: AdLoadState): String = when (state) {
+    AdLoadState.Idle -> "Idle"
+    AdLoadState.Loading -> "Loading…"
+    AdLoadState.Ready -> "Ready"
+    is AdLoadState.Failed -> "Unavailable (${state.message})"
 }
